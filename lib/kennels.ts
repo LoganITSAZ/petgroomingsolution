@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { STATION_APPOINTMENT_SELECT, broadcastToStation } from "@/lib/station-events";
 import { AppointmentStatus, StationRole } from "@prisma/client";
-import { pickupThresholds } from "@/lib/pickups";
+import { READY_SINCE_SELECT, pickupThresholds, readySince } from "@/lib/pickups";
 
 /**
  * Kennel units are described by a grid: `Station.kennelRows` ×
@@ -141,7 +141,9 @@ export async function syncKennelGrid(
 ): Promise<GridSyncResult> {
   const existing = await prisma.kennel.findMany({
     where: { stationId },
-    include: { _count: { select: { appointments: true } } },
+    // Only pets actually behind the door. A past visit never marked picked up
+    // still points here, and counting it blocked the shrink for good.
+    include: { _count: { select: { appointments: { where: { status: { in: KENNELABLE_STATUSES } } } } } },
   });
   const byPosition = new Map(existing.map((k) => [`${k.row}:${k.column}`, k]));
 
@@ -267,46 +269,55 @@ export function isWaitingUnplaced(appointment: {
  * refusal.
  */
 export async function placeInKennel(appointmentId: string): Promise<boolean> {
-  const appointment = await prisma.appointment.findUnique({
-    where: { id: appointmentId },
-    select: { kennelId: true, customerId: true },
-  });
-  if (!appointment || appointment.kennelId) return true;
+  // Read the doors and take one under a lock: two check-ins at once both saw
+  // the last space free and both took it.
+  // ponytail: one shop-wide lock, held for a couple of queries; per-bank locks
+  // if placement ever becomes a queue.
+  const placed = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('kennel-placement'))`;
 
-  const banks = await prisma.station.findMany({
-    where: { isActive: true, role: StationRole.KENNEL },
-    orderBy: { name: "asc" },
-    select: {
-      id: true,
-      ...LIMIT_SELECT,
-      kennels: {
-        where: { isActive: true },
-        orderBy: [{ row: "asc" }, { column: "asc" }],
-        select: {
-          id: true,
-          appointments: {
-            where: { status: { in: KENNELABLE_STATUSES }, NOT: { id: appointmentId } },
-            select: { customerId: true },
+    const appointment = await tx.appointment.findUnique({
+      where: { id: appointmentId },
+      select: { kennelId: true, customerId: true },
+    });
+    if (!appointment || appointment.kennelId) return { ok: true, bankId: null };
+
+    const banks = await tx.station.findMany({
+      where: { isActive: true, role: StationRole.KENNEL },
+      orderBy: { name: "asc" },
+      select: {
+        id: true,
+        ...LIMIT_SELECT,
+        kennels: {
+          where: { isActive: true },
+          orderBy: [{ row: "asc" }, { column: "asc" }],
+          select: {
+            id: true,
+            appointments: {
+              where: { status: { in: KENNELABLE_STATUSES }, NOT: { id: appointmentId } },
+              select: { customerId: true },
+            },
           },
         },
       },
-    },
-  });
-  if (!banks.some((bank) => bank.kennels.length > 0)) return true;
+    });
+    if (!banks.some((bank) => bank.kennels.length > 0)) return { ok: true, bankId: null };
 
-  for (const bank of banks) {
-    const limits = stationLimits(bank);
-    const door = pickDoor(bank.kennels, appointment.customerId, limits);
-    if (door) {
-      await prisma.appointment.update({
-        where: { id: appointmentId },
-        data: { kennelId: door.id, kenneledAt: new Date() },
-      });
-      await broadcastKennelBoard(bank.id);
-      return true;
+    for (const bank of banks) {
+      const door = pickDoor(bank.kennels, appointment.customerId, stationLimits(bank));
+      if (door) {
+        await tx.appointment.update({
+          where: { id: appointmentId },
+          data: { kennelId: door.id, kenneledAt: new Date() },
+        });
+        return { ok: true, bankId: bank.id };
+      }
     }
-  }
-  return false;
+    return { ok: false, bankId: null };
+  });
+
+  if (placed.bankId) await broadcastKennelBoard(placed.bankId);
+  return placed.ok;
 }
 
 /**
@@ -365,9 +376,14 @@ export async function kennelDemand(
         _count: { select: { kennels: { where: { isActive: true } } } },
       },
     }),
-    prisma.appointment.count({
-      where: { kennelId: { not: null }, status: { in: KENNELABLE_STATUSES } },
-    }),
+    // Who is behind a door says something about today only. Asked about
+    // another day, today's occupants would refuse next Tuesday's bookings
+    // because this afternoon is full.
+    start.getTime() <= Date.now() && Date.now() < end.getTime()
+      ? prisma.appointment.count({
+          where: { kennelId: { not: null }, status: { in: KENNELABLE_STATUSES } },
+        })
+      : 0,
     // Booked for the day, still expected, and not already behind a door.
     prisma.appointment.count({
       where: {
@@ -447,17 +463,20 @@ export async function capacityConflicts(start: Date, end: Date): Promise<Capacit
     where: {
       status: AppointmentStatus.READY_PICKUP,
       kennelId: { not: null },
-      updatedAt: { lt: cutoff },
     },
     select: {
       id: true,
-      updatedAt: true,
+      ...READY_SINCE_SELECT,
       pet: { select: { name: true } },
       customer: { select: { firstName: true, lastName: true, phone: true } },
       kennel: { select: { label: true, stationId: true } },
     },
-    orderBy: { updatedAt: "asc" },
   });
+  // Past the grace by when it became ready, not by its last edit.
+  const overstaying = waiting
+    .map((appointment) => ({ appointment, since: readySince(appointment) }))
+    .filter(({ since }) => since < cutoff)
+    .sort((a, b) => a.since.getTime() - b.since.getTime());
 
   return {
     capacity: demand.capacity,
@@ -465,14 +484,14 @@ export async function capacityConflicts(start: Date, end: Date): Promise<Capacit
     free: demand.free,
     incoming: demand.reserved,
     shortfall: Math.max(0, demand.reserved - (demand.capacity - demand.occupied)),
-    overstaying: waiting.map((appointment) => ({
+    overstaying: overstaying.map(({ appointment, since }) => ({
       appointmentId: appointment.id,
       petName: appointment.pet.name,
       ownerName: `${appointment.customer.firstName} ${appointment.customer.lastName}`,
       phone: appointment.customer.phone,
       kennelLabel: appointment.kennel?.label ?? "",
       stationId: appointment.kennel?.stationId ?? "",
-      waitingMins: Math.round((Date.now() - appointment.updatedAt.getTime()) / 60000),
+      waitingMins: Math.round((Date.now() - since.getTime()) / 60000),
     })),
   };
 }

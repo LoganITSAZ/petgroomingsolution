@@ -367,7 +367,8 @@ export default async function SchedulePage(props: PageProps) {
                               />
                               <button
                                 type="submit"
-                                className="text-[11px] font-semibold text-amber-700 hover:text-amber-900"
+                                aria-label="Save shift"
+                                className="text-xs font-semibold text-amber-700 hover:text-amber-900 rounded px-1.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                               >
                                 ✓
                               </button>
@@ -377,7 +378,8 @@ export default async function SchedulePage(props: PageProps) {
                               <input type="hidden" name="id" value={shift.id} />
                               <button
                                 type="submit"
-                                className="text-[10px] text-stone-400 hover:text-red-600"
+                                aria-label="Remove shift"
+                                className="text-xs text-stone-500 hover:text-red-600 rounded px-1.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                               >
                                 remove
                               </button>
@@ -394,6 +396,7 @@ export default async function SchedulePage(props: PageProps) {
                               type="time"
                               name="start"
                               data-role="empty-start"
+                              aria-label="Shift start"
                               defaultValue="08:00"
                               className={inputClass}
                             />
@@ -401,12 +404,14 @@ export default async function SchedulePage(props: PageProps) {
                               type="time"
                               name="end"
                               data-role="empty-end"
+                              aria-label="Shift end"
                               defaultValue="17:00"
                               className={inputClass}
                             />
                             <button
                               type="submit"
-                              className="text-[11px] font-semibold text-stone-400 hover:text-amber-700"
+                              aria-label="Add shift"
+                              className="text-xs font-semibold text-stone-500 hover:text-amber-700 rounded px-1.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                             >
                               +
                             </button>

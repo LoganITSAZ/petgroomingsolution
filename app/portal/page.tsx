@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
-import { formatStatus, formatServiceType } from "@/lib/utils";
+import { formatStatus, formatServiceType, shopTimeZone } from "@/lib/utils";
 import { rewardCard } from "@/lib/rewards";
 import RewardCard from "@/components/RewardCard";
 import { PageShell, PageSection, Well } from "@/components/ui";
@@ -74,7 +74,7 @@ export default async function PortalDashboard() {
                   <p className="font-semibold text-stone-900">{appt.pet.name}</p>
                   <p className="text-sm text-stone-500">
                     {formatServiceType(appt.serviceType)} ·{" "}
-                    {new Date(appt.scheduledAt).toLocaleDateString("en-US", {
+                    {new Date(appt.scheduledAt).toLocaleDateString("en-US", { timeZone: shopTimeZone(),
                       weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
                     })}
                   </p>

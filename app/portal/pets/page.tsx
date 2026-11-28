@@ -119,7 +119,7 @@ export default async function PortalPetsPage() {
                     <div>
                       <dt className="text-stone-400 text-xs tracking-tight">Date of Birth</dt>
                       <dd className="text-stone-700 font-medium">
-                        {new Date(pet.dateOfBirth).toLocaleDateString("en-US", {
+                        {new Date(pet.dateOfBirth).toLocaleDateString("en-US", { timeZone: "UTC",
                           month: "short",
                           day: "numeric",
                           year: "numeric",

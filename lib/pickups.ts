@@ -61,6 +61,25 @@ export interface WaitingPet {
   level: PickupLevel;
 }
 
+/**
+ * When a visit last became ready, read off its status history. Not
+ * `updatedAt`: a groom record, a kennel move, a payment or a reward punch all
+ * bump that, and each one silently restarted the late-pickup clock.
+ */
+export const READY_SINCE_SELECT = {
+  updatedAt: true,
+  statusHistory: {
+    where: { status: AppointmentStatus.READY_PICKUP },
+    orderBy: { changedAt: "desc" as const },
+    take: 1,
+    select: { changedAt: true },
+  },
+};
+
+export function readySince(visit: { updatedAt: Date; statusHistory: { changedAt: Date }[] }): Date {
+  return visit.statusHistory[0]?.changedAt ?? visit.updatedAt;
+}
+
 /** Everyone currently ready and not yet collected, longest wait first. */
 export async function pickupWatchlist(): Promise<{
   thresholds: PickupThresholds;
@@ -72,21 +91,17 @@ export async function pickupWatchlist(): Promise<{
       where: { status: AppointmentStatus.READY_PICKUP },
       select: {
         id: true,
-        updatedAt: true,
+        ...READY_SINCE_SELECT,
         pet: { select: { id: true, name: true } },
         customer: { select: { firstName: true, lastName: true, phone: true } },
         kennel: { select: { label: true, stationId: true } },
       },
-      orderBy: { updatedAt: "asc" },
     }),
   ]);
 
   const pets = waiting.map((appointment) => {
-    // READY_PICKUP is the last thing written, so updatedAt is when it became ready.
-    const waitingMins = Math.max(
-      0,
-      Math.round((Date.now() - appointment.updatedAt.getTime()) / 60000)
-    );
+    const since = readySince(appointment);
+    const waitingMins = Math.max(0, Math.round((Date.now() - since.getTime()) / 60000));
     return {
       appointmentId: appointment.id,
       petId: appointment.pet.id,
@@ -95,7 +110,7 @@ export async function pickupWatchlist(): Promise<{
       phone: appointment.customer.phone,
       kennelLabel: appointment.kennel?.label ?? null,
       stationId: appointment.kennel?.stationId ?? null,
-      readySince: appointment.updatedAt,
+      readySince: since,
       waitingMins,
       level: pickupLevel(waitingMins, thresholds),
     };

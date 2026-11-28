@@ -5,6 +5,7 @@ import { sendRebookingPrompt } from "@/lib/email";
 import { smsRebookingPrompt } from "@/lib/sms";
 import { rebookingList, type RebookingCustomer, type RebookingDue } from "@/lib/rebooking";
 import { currentShopTime } from "@/lib/utils";
+import { liveChannels, reminderChannels } from "./reminders";
 import type { JobResult, ScheduledJob } from "./types";
 
 /**
@@ -27,11 +28,7 @@ export function withinSendingHours(now: Date): boolean {
 
 async function prompt(row: RebookingDue & { customer: RebookingCustomer }): Promise<boolean> {
   const config = await getConfig();
-  const channels: string[] = [];
-  if (config.featureEmailNotify && row.customer.email) channels.push("EMAIL");
-  if (config.featureSmsNotify && row.customer.phone && !row.customer.smsOptOut) {
-    channels.push("SMS");
-  }
+  const channels = reminderChannels(liveChannels(config), row.customer);
 
   /*
    * Claim before send, the same trade the reminder job documents. The row is

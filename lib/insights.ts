@@ -255,16 +255,18 @@ export async function shopInsights(): Promise<Insight[]> {
 
   const [dueCustomers, noShowRisk, forecast, attachments, hours, walkInShare, anomalies, demand, pricing, fit] =
     await Promise.all([
-    // Customers with history but nothing booked, ordered by how overdue.
+    // Customers with history but nothing booked. Every one of them, not a
+    // page: an arbitrary 200 undercounted the shop that imported its client
+    // list, most of whom have never visited. rhythmsFor() batches the rest.
     prisma.customer.findMany({
       where: {
         isActive: true,
-        appointments: { none: { status: AppointmentStatus.SCHEDULED, scheduledAt: { gte: new Date() } } },
+        AND: [
+          { appointments: { some: { status: { in: FINISHED_STATUSES } } } },
+          { appointments: { none: { status: AppointmentStatus.SCHEDULED, scheduledAt: { gte: new Date() } } } },
+        ],
       },
       select: { id: true, firstName: true, lastName: true },
-      // Batched into one rhythm query below, so this is a page of work rather
-      // than a round trip each.
-      take: 200,
     }),
     prisma.appointment.findMany({
       where: { status: AppointmentStatus.SCHEDULED, scheduledAt: { gte: start, lt: end } },

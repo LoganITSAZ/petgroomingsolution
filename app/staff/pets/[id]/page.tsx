@@ -6,6 +6,7 @@ import {
   formatSpecies,
   formatCoatType,
   statusBadgeClass,
+  shopTimeZone,
 } from "@/lib/utils";
 import Link from "next/link";
 import ProfileFacts from "@/components/ProfileFacts";
@@ -21,7 +22,7 @@ import { photoUrl } from "@/lib/photos";
 import ModalButton from "@/components/ModalButton";
 import { PetForm, healthFlagOptions } from "@/app/staff/customers/PetForm";
 import { notFound } from "next/navigation";
-import { checksForPet } from "@/lib/vaccinations";
+import { checksForPet, vaccinationBlockers } from "@/lib/vaccinations";
 import { VaccinationRows } from "@/components/Vaccinations";
 import { recordVaccination } from "@/app/staff/pets/actions";
 import { shopDayKey } from "@/lib/utils";
@@ -232,7 +233,19 @@ export default async function PetDetailPage(props: PageProps) {
               a groomer asks before the pet is on the table. Unconfirmed is
               stated rather than left blank: silence reads as fine. */}
           <p className="mb-3 text-sm">
-            {pet.vaccinationsConfirmedAt ? (
+            {/* With requirements on file the certificates are the answer, not
+                the blanket tick: a pet ticked in March with a lapsed rabies
+                certificate is not "confirmed". The tick is the fallback for a
+                shop that keeps no requirements. */}
+            {vaccinationChecks.length > 0 ? (
+              vaccinationBlockers(vaccinationChecks).length > 0 ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-bold px-2.5 py-1">
+                  ⚠ Not current on {vaccinationBlockers(vaccinationChecks).map((check) => check.name).join(", ")}
+                </span>
+              ) : (
+                <span className="font-medium text-green-700">✓ Vaccinations current</span>
+              )
+            ) : pet.vaccinationsConfirmedAt ? (
               <span className="text-stone-700">
                 <span className="font-medium text-green-700">✓ Vaccinations confirmed</span>{" "}
                 <span className="text-stone-500">
@@ -387,7 +400,7 @@ export default async function PetDetailPage(props: PageProps) {
                     <p className="text-sm text-stone-700">{event.note}</p>
                   )}
                   <p className="text-xs text-stone-400 mt-1">
-                    {new Date(event.occurredAt).toLocaleString("en-US", {
+                    {new Date(event.occurredAt).toLocaleString("en-US", { timeZone: shopTimeZone(),
                       month: "short",
                       day: "numeric",
                       year: "numeric",
@@ -428,13 +441,13 @@ export default async function PetDetailPage(props: PageProps) {
                   {pet.appointments.map((appt) => (
                     <tr key={appt.id} className="hover:bg-well transition-colors">
                       <td className="px-3 py-2 text-stone-600 whitespace-nowrap">
-                        {new Date(appt.scheduledAt).toLocaleDateString("en-US", {
+                        {new Date(appt.scheduledAt).toLocaleDateString("en-US", { timeZone: shopTimeZone(),
                           month: "short",
                           day: "numeric",
                           year: "numeric",
                         })}
                         <span className="text-stone-400 ml-1.5">
-                          {new Date(appt.scheduledAt).toLocaleTimeString("en-US", {
+                          {new Date(appt.scheduledAt).toLocaleTimeString("en-US", { timeZone: shopTimeZone(),
                             hour: "numeric",
                             minute: "2-digit",
                           })}

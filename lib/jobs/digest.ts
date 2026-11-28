@@ -1,4 +1,4 @@
-import { StaffRole } from "@prisma/client";
+import { AppointmentStatus, StaffRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getConfig } from "@/lib/config";
 import { serviceAlerts } from "@/lib/alerts";
@@ -98,7 +98,12 @@ export async function sendMorningDigest(now: Date): Promise<JobResult> {
   const [alerts, insights, bookedToday] = await Promise.all([
     serviceAlerts(),
     shopInsights(),
-    prisma.appointment.count({ where: { scheduledAt: { gte: start, lt: end } } }),
+    prisma.appointment.count({
+      where: {
+        scheduledAt: { gte: start, lt: end },
+        status: { notIn: [AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW] },
+      },
+    }),
   ]);
 
   // Non-fatal, like every other send in the app.

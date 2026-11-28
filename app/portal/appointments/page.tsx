@@ -1,7 +1,7 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
-import { formatStatus, formatServiceType, statusBadgeClass } from "@/lib/utils";
+import { formatStatus, formatServiceType, statusBadgeClass, shopTimeZone } from "@/lib/utils";
 import Link from "next/link";
 import { PageShell, PageSection, Well } from "@/components/ui";
 import VisitPhotoStrip from "@/components/VisitPhotoStrip";
@@ -125,13 +125,13 @@ function AppointmentRow({
   muted?: boolean;
 }) {
   const petEmoji = appt.pet.species === "CAT" ? "🐱" : appt.pet.species === "DOG" ? "🐶" : "🐾";
-  const dateStr = new Date(appt.scheduledAt).toLocaleDateString("en-US", {
+  const dateStr = new Date(appt.scheduledAt).toLocaleDateString("en-US", { timeZone: shopTimeZone(),
     weekday: "short",
     month: "short",
     day: "numeric",
     year: "numeric",
   });
-  const timeStr = new Date(appt.scheduledAt).toLocaleTimeString([], {
+  const timeStr = new Date(appt.scheduledAt).toLocaleTimeString("en-US", { timeZone: shopTimeZone(),
     hour: "numeric",
     minute: "2-digit",
   });

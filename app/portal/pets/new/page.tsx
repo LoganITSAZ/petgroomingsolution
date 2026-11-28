@@ -1,6 +1,8 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { CoatType, Species } from "@prisma/client";
 import Link from "next/link";
 import { PageShell, PageSection } from "@/components/ui";
 
@@ -19,29 +21,33 @@ export default async function NewPetPage() {
     if (!session?.user || session.user.userType !== "customer") redirect("/login?type=customer");
     const customerId = session.user.id;
 
-    const name = formData.get("name") as string;
-    const species = formData.get("species") as string;
-    const breed = formData.get("breed") as string | null;
-    const dateOfBirthRaw = formData.get("dateOfBirth") as string | null;
-    const weightLbsRaw = formData.get("weightLbs") as string | null;
-    const coatType = formData.get("coatType") as string | null;
-    const groomingNotes = formData.get("groomingNotes") as string | null;
+    // Every value is checked before it reaches the enum and date columns: a
+    // tampered species or a garbled date was a 500 rather than a refusal.
+    const text = (key: string, max: number) => String(formData.get(key) ?? "").trim().slice(0, max);
+    const name = text("name", 80);
+    const species = Object.values(Species).find((value) => value === formData.get("species"));
+    const coatType = Object.values(CoatType).find((value) => value === formData.get("coatType")) ?? null;
+    const dateOfBirth = text("dateOfBirth", 10) ? new Date(`${text("dateOfBirth", 10)}T00:00:00Z`) : null;
+    const weightLbs = text("weightLbs", 10) ? Number(text("weightLbs", 10)) : null;
 
-    if (!name?.trim() || !species) return;
+    if (!name || !species) return;
+    if (dateOfBirth && (Number.isNaN(dateOfBirth.getTime()) || dateOfBirth > new Date())) return;
+    if (weightLbs !== null && !(Number.isFinite(weightLbs) && weightLbs > 0 && weightLbs < 400)) return;
 
     await prisma.pet.create({
       data: {
         customerId,
-        name: name.trim(),
-        species: species as "DOG" | "CAT" | "OTHER",
-        breed: breed?.trim() || null,
-        dateOfBirth: dateOfBirthRaw ? new Date(dateOfBirthRaw) : null,
-        weightLbs: weightLbsRaw ? parseFloat(weightLbsRaw) : null,
-        coatType: (coatType as "SHORT" | "MEDIUM" | "LONG" | "DOUBLE" | "CURLY" | "WIRE" | "HAIRLESS" | null) || null,
-        groomingNotes: groomingNotes?.trim() || null,
+        name,
+        species,
+        breed: text("breed", 80) || null,
+        dateOfBirth,
+        weightLbs,
+        coatType,
+        groomingNotes: text("groomingNotes", 2000) || null,
       },
     });
 
+    revalidatePath("/portal/pets");
     redirect("/portal/pets");
   }
 

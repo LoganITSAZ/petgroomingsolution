@@ -5,6 +5,7 @@ import { guidesForBreeds } from "@/lib/breeds";
 import type { ServiceOption } from "@/components/ServicePicker";
 import { Species, type ServiceType } from "@prisma/client";
 import { getConfig } from "@/lib/config";
+import { listTotalCents, tierDiscountCents } from "@/lib/pricing-tiers-math";
 import { sendBookingConfirmation } from "@/lib/email";
 import { smsBookingConfirmation } from "@/lib/sms";
 import { formatServiceType, formatShopDate, formatShopTime } from "@/lib/utils";
@@ -53,9 +54,12 @@ export async function resolveSelectedServices(
   const ids = serviceIds.map((id) => id.trim()).filter(Boolean);
   if (ids.length === 0) return null;
 
-  const [services, sized] = await Promise.all([
-    prisma.service.findMany({ where: { id: { in: ids } } }),
+  const [services, sized, pet] = await Promise.all([
+    // Only what is on the menu: the portal posts ids straight from the form,
+    // so a retired service could otherwise be booked by id.
+    prisma.service.findMany({ where: { id: { in: ids }, isActive: true } }),
     petId ? sizePetById(petId) : null,
+    petId ? prisma.pet.findUnique({ where: { id: petId }, select: { species: true } }) : null,
   ]);
   const byId = new Map(services.map((service) => [service.id, service]));
 
@@ -65,6 +69,8 @@ export async function resolveSelectedServices(
   for (const id of ids) {
     const service = byId.get(id);
     if (!service || seen.has(service.id)) continue;
+    // A cat-only service is not for a dog. A service with no species is for both.
+    if (pet && service.species && service.species !== pet.species) continue;
     seen.add(service.id);
     lines.push({
       serviceId: service.id,
@@ -87,15 +93,36 @@ export async function resolveSelectedServices(
   };
 }
 
-/** Replace the line items on an appointment with the given selection. */
+/**
+ * Replace the line items on an appointment with the given selection, and
+ * everything that follows from them: the primary type, and the legacy-rate
+ * discount re-quoted under the rate *the visit* was booked on. A nail trim
+ * upgraded to a full groom otherwise kept "10% of the nail trim". The visit's
+ * own tier, never the customer's current one — moving a customer off a rate
+ * still must not reprice what was quoted.
+ */
 export async function setAppointmentServices(
   appointmentId: string,
   resolved: ResolvedServices
 ): Promise<void> {
+  const visit = await prisma.appointment.findUnique({
+    where: { id: appointmentId },
+    select: { pricingTier: true },
+  });
+  const tier = visit?.pricingTier;
+  const discountCents = tier?.isActive ? tierDiscountCents(listTotalCents(resolved.lines), tier) : 0;
+
   await prisma.$transaction([
     prisma.appointmentService.deleteMany({ where: { appointmentId } }),
     prisma.appointmentService.createMany({
       data: resolved.lines.map((line) => ({ ...line, appointmentId })),
+    }),
+    prisma.appointment.update({
+      where: { id: appointmentId },
+      data: {
+        serviceType: resolved.primaryType,
+        ...(tier ? { pricingDiscountCents: discountCents > 0 ? discountCents : null } : {}),
+      },
     }),
   ]);
 }

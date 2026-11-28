@@ -298,7 +298,8 @@ export async function scheduleAdvice({
 }): Promise<ScheduleAdvice[]> {
   const advice: ScheduleAdvice[] = [];
   const weekStart = days[0];
-  const weekEnd = new Date(days[days.length - 1].getTime() + DAY_MS);
+  // The last day's own end, not +24h: a DST week has a 23 or 25 hour day.
+  const weekEnd = shopDayRange(days[days.length - 1]).end;
 
   // ── Overtime and near-overtime, worst first ───────────────
   const hours = hoursByStaff(staff, shifts, weekStart, weekEnd, overtimeHours);

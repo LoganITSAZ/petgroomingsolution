@@ -460,7 +460,7 @@ function DilutionCalculator() {
     Number.isFinite(v) &&
     v > 0;
   const format = (value: number) =>
-    value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+    value.toLocaleString("en-US", { maximumFractionDigits: 1 });
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
       <div>

@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { PageShell, PageSection } from "@/components/ui";
+import { PageShell, PageSection, SubmitButton } from "@/components/ui";
 import CustomerPetFields from "../CustomerPetFields";
 import { AppointmentType, CoatType, PetSex, Species } from "@prisma/client";
 import bcrypt from "bcryptjs";
@@ -23,7 +23,7 @@ import { VaccinationWarning } from "@/components/Vaccinations";
 export const metadata = { title: "New Appointment" };
 
 interface PageProps {
-  searchParams: Promise<{ customerId?: string; petId?: string; redoOf?: string }>;
+  searchParams: Promise<{ customerId?: string; petId?: string; redoOf?: string; error?: string }>;
 }
 
 export default async function NewStaffAppointmentPage(props: PageProps) {
@@ -33,7 +33,7 @@ export default async function NewStaffAppointmentPage(props: PageProps) {
     redirect("/login");
   }
 
-  const { customerId, petId, redoOf } = searchParams;
+  const { customerId, petId, redoOf, error } = searchParams;
 
   // "Book a redo" on a finished visit lands here. Only a finished visit of
   // this pet can be redone; anything else is ignored rather than refused.
@@ -95,113 +95,79 @@ export default async function NewStaffAppointmentPage(props: PageProps) {
 
     const visitNotes = (formData.get("visitNotes") as string) || null;
 
-    if (!appointmentType) {
-      throw new Error("Missing required fields");
-    }
+    const field = (name: string) => ((formData.get(name) as string | null) ?? "").trim();
+
+    // A refusal comes back to the form with its reason, not the generic error
+    // page. Whatever was already picked rides along so it is not lost.
+    const fail = (message: string, keep: { customerId?: string; petId?: string } = {}): never => {
+      const query = new URLSearchParams({ error: message });
+      const keepCustomer = keep.customerId ?? (formData.get("customerMode") === "new" ? "" : field("customerId"));
+      const keepPet = keep.petId ?? (formData.get("petMode") === "new" ? "" : field("petId"));
+      if (keepCustomer) query.set("customerId", keepCustomer);
+      if (keepPet) query.set("petId", keepPet);
+      if (field("redoOfId")) query.set("redoOf", field("redoOfId"));
+      redirect(`/staff/appointments/new?${query}`);
+    };
+
+    if (!appointmentType) fail("Pick a visit type");
 
     // Booking a pet that is standing at the counter should not require typing
     // a time: an empty field is stamped with the moment the record is saved.
     // The field carries shop wall clock. Reading it with `new Date` would read
     // it in the server's zone, which is UTC in production.
-    const scheduledFor = scheduledAt ? shopDateTimeLocal(scheduledAt) : new Date();
-    if (!scheduledFor) {
-      throw new Error("That date and time could not be read");
+    const scheduledFor = (scheduledAt ? shopDateTimeLocal(scheduledAt) : new Date()) ?? fail("That date and time could not be read");
+
+    // Everything is checked before anything is written: a new owner created
+    // ahead of a refused pet was left behind, and the retry then said the
+    // email was taken.
+    const newCustomer = formData.get("customerMode") === "new";
+    const newPet = formData.get("petMode") === "new";
+
+    const firstName = field("newCustomerFirstName");
+    const lastName = field("newCustomerLastName");
+    const email = field("newCustomerEmail").toLowerCase();
+    const password = field("newCustomerPassword");
+    if (newCustomer) {
+      // Counter staff often book someone who has never been in, so registering
+      // the owner and the pet is part of the booking.
+      if (!firstName || !lastName || !email) fail("New customers need a first name, last name and email");
+      if (password && password.length < 8) fail("Portal passwords must be at least 8 characters");
+      if (await prisma.customer.findUnique({ where: { email } })) fail("A customer already uses that email address");
+    } else if (!field("customerId")) {
+      fail("Pick a customer");
     }
 
-    const field = (name: string) => ((formData.get(name) as string | null) ?? "").trim();
-
-    // Counter staff often book someone who has never been in, so registering
-    // the owner and the pet is part of the booking.
-    let customerId: string;
-    if (formData.get("customerMode") === "new") {
-      const firstName = field("newCustomerFirstName");
-      const lastName = field("newCustomerLastName");
-      const email = field("newCustomerEmail").toLowerCase();
-      const password = field("newCustomerPassword");
-
-      if (!firstName || !lastName || !email) {
-        throw new Error("New customers need a first name, last name and email");
-      }
-      if (password && password.length < 8) {
-        throw new Error("Portal passwords must be at least 8 characters");
-      }
-      if (await prisma.customer.findUnique({ where: { email } })) {
-        throw new Error("A customer already uses that email address");
-      }
-
-      // No password means no portal sign-in: store an unusable random hash
-      // rather than something guessable.
-      const customer = await prisma.customer.create({
-        data: {
-          firstName,
-          lastName,
-          email,
-          phone: field("newCustomerPhone") || null,
-          passwordHash: await bcrypt.hash(password || randomBytes(32).toString("hex"), 12),
-        },
-      });
-      customerId = customer.id;
+    const petName = field("newPetName");
+    const weightRaw = field("newPetWeightLbs");
+    const weightLbs = weightRaw ? Number(weightRaw) : null;
+    if (newPet) {
+      if (!petName) fail("The new pet needs a name");
+      if (weightLbs != null && (!Number.isFinite(weightLbs) || weightLbs <= 0)) fail("Weight has to be a positive number");
     } else {
-      customerId = field("customerId");
-      if (!customerId) throw new Error("Pick a customer");
-    }
-
-    let petId: string;
-    if (formData.get("petMode") === "new") {
-      const name = field("newPetName");
-      if (!name) throw new Error("The new pet needs a name");
-
-      const weightRaw = field("newPetWeightLbs");
-      const weightLbs = weightRaw ? Number(weightRaw) : null;
-      if (weightLbs != null && (!Number.isFinite(weightLbs) || weightLbs <= 0)) {
-        throw new Error("Weight has to be a positive number");
-      }
-      const speciesRaw = field("newPetSpecies");
-      const coatRaw = field("newPetCoatType");
-
-      const pet = await prisma.pet.create({
-        data: {
-          customerId,
-          name,
-          species: Object.values(Species).includes(speciesRaw as Species)
-            ? (speciesRaw as Species)
-            : Species.DOG,
-          sex: Object.values(PetSex).includes(field("newPetSex") as PetSex)
-            ? (field("newPetSex") as PetSex)
-            : PetSex.UNKNOWN,
-          breed: field("newPetBreed") || null,
-          weightLbs,
-          coatType: Object.values(CoatType).includes(coatRaw as CoatType)
-            ? (coatRaw as CoatType)
-            : null,
-          groomingNotes: field("newPetGroomingNotes") || null,
-        },
-      });
-      petId = pet.id;
-    } else {
-      petId = field("petId");
-      if (!petId) throw new Error("Pick a pet");
-
+      if (!field("petId")) fail("Pick a pet");
       // The pet must belong to the customer the appointment is being booked for.
-      const owned = await prisma.pet.findFirst({ where: { id: petId, customerId } });
-      if (!owned) throw new Error("That pet belongs to a different customer");
+      if (newCustomer) fail("A new customer needs a new pet");
+      const owned = await prisma.pet.findFirst({ where: { id: field("petId"), customerId: field("customerId") } });
+      if (!owned) fail("That pet belongs to a different customer");
     }
 
     // A redo books against the visit it fixes, which is what charges the
     // error to that visit's groomer. Re-checked here: the field is posted.
     const redoOfId = field("redoOfId");
     if (redoOfId) {
-      const original = await prisma.appointment.findFirst({
-        where: { id: redoOfId, petId, status: { in: FINISHED_STATUSES } },
-        select: { id: true },
-      });
-      if (!original) throw new Error("A redo has to be of a finished visit of the same pet");
+      const original = newPet
+        ? null
+        : await prisma.appointment.findFirst({
+            where: { id: redoOfId, petId: field("petId"), status: { in: FINISHED_STATUSES } },
+            select: { id: true },
+          });
+      if (!original) fail("A redo has to be of a finished visit of the same pet");
     }
 
     // One visit, one or more services. The first pick is the primary service,
     // and the duration is their sum — both resolved by `createAppointment`.
     const serviceIds = formData.getAll("serviceIds").map((value) => String(value));
-    if (serviceIds.length === 0) throw new Error("Select at least one service");
+    if (serviceIds.length === 0) fail("Select at least one service");
 
     // Every visit needs a kennel, so the day cannot promise more kennels than
     // the shop has.
@@ -210,13 +176,47 @@ export default async function NewStaffAppointmentPage(props: PageProps) {
     if (!availability.ok) {
       const conflicts = await capacityConflicts(start, end);
       const held = conflicts.overstaying.length;
-      throw new Error(
+      fail(
         `Every kennel is spoken for that day (${availability.committed}/${availability.capacity})` +
           (held > 0
             ? ` — ${held} pet${held === 1 ? " is" : "s are"} waiting to be collected. Chase the pickups.`
             : ".")
       );
     }
+
+    // The owner and the pet land together or not at all.
+    const speciesRaw = field("newPetSpecies");
+    const coatRaw = field("newPetCoatType");
+    const sexRaw = field("newPetSex");
+    // No password means no portal sign-in: store an unusable random hash
+    // rather than something guessable.
+    const passwordHash = newCustomer ? await bcrypt.hash(password || randomBytes(32).toString("hex"), 12) : null;
+    const { customerId, petId } = await prisma.$transaction(async (tx) => {
+      const customerId = passwordHash
+        ? (
+            await tx.customer.create({
+              data: { firstName, lastName, email, phone: field("newCustomerPhone") || null, passwordHash },
+            })
+          ).id
+        : field("customerId");
+      const petId = newPet
+        ? (
+            await tx.pet.create({
+              data: {
+                customerId,
+                name: petName,
+                species: Object.values(Species).includes(speciesRaw as Species) ? (speciesRaw as Species) : Species.DOG,
+                sex: Object.values(PetSex).includes(sexRaw as PetSex) ? (sexRaw as PetSex) : PetSex.UNKNOWN,
+                breed: field("newPetBreed") || null,
+                weightLbs,
+                coatType: Object.values(CoatType).includes(coatRaw as CoatType) ? (coatRaw as CoatType) : null,
+                groomingNotes: field("newPetGroomingNotes") || null,
+              },
+            })
+          ).id
+        : field("petId");
+      return { customerId, petId };
+    });
 
     // One place creates an Appointment. The groomer and station are derived
     // there (a customer's preferred groomer, and that groomer's own table), as
@@ -236,7 +236,9 @@ export default async function NewStaffAppointmentPage(props: PageProps) {
       note: "Appointment created by staff",
       redoOfId: redoOfId || null,
     });
-    if (!result.ok) throw new Error(result.message);
+    // The owner and pet now exist, so a retry picks them rather than typing
+    // them in again.
+    if (!result.ok) fail(result.message, { customerId, petId });
 
     redirect("/staff/appointments");
   }
@@ -248,6 +250,11 @@ export default async function NewStaffAppointmentPage(props: PageProps) {
       className="max-w-2xl mx-auto w-full flex-none"
     >
       <PageSection>
+        {error && (
+          <div role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-800">
+            {error}
+          </div>
+        )}
         <form action={createStaffAppointment} className="space-y-3">
           {vaccinationChecks.some((check) => check.level !== "current") && (
             <VaccinationWarning checks={vaccinationChecks} petName={vaccinationPet} />
@@ -343,12 +350,12 @@ export default async function NewStaffAppointmentPage(props: PageProps) {
 
           {/* Actions */}
           <div className="flex items-center gap-3 pt-2">
-            <button
-              type="submit"
-              className="bg-brand-600 hover:bg-brand-700 text-brand-on-600 hover:text-brand-on-700 px-6 py-2.5 rounded-lg text-sm font-semibold transition-colors"
+            <SubmitButton
+              pendingLabel="Booking…"
+              className="bg-brand-600 hover:bg-brand-700 text-brand-on-600 hover:text-brand-on-700 px-6 py-2.5 rounded-lg text-sm font-semibold transition-colors disabled:opacity-60"
             >
               Create Appointment
-            </button>
+            </SubmitButton>
             <Link
               href="/staff/appointments"
               className="text-sm text-stone-500 hover:text-stone-800 transition-colors"

@@ -161,9 +161,18 @@ export function ticketFromRow(row: TicketRow): Ticket {
  * function rather than by SQL, because the discount floor and the tip rule
  * live there.
  */
+// ponytail: settled is decided in JS, so the scan is bounded by date; move the
+// sum into SQL if a busy shop makes 90 days of tickets slow to load.
+const UNSETTLED_WINDOW_DAYS = 90;
+
 export async function unsettledVisits(limit = 50) {
   const visits = await prisma.appointment.findMany({
-    where: { status: { in: ["COMPLETE", "READY_PICKUP", "PICKED_UP"] } },
+    where: {
+      status: { in: ["COMPLETE", "READY_PICKUP", "PICKED_UP"] },
+      // A window by date, not by row count: the newest 400 visits silently
+      // dropped an older debt off the list on a busy month.
+      scheduledAt: { gte: new Date(Date.now() - UNSETTLED_WINDOW_DAYS * 86_400_000) },
+    },
     select: {
       id: true,
       scheduledAt: true,
@@ -173,8 +182,6 @@ export async function unsettledVisits(limit = 50) {
       ...TICKET_SELECT,
     },
     orderBy: { scheduledAt: "desc" },
-    // A bounded scan: the shop chases this week, not 2019.
-    take: 400,
   });
 
   return visits

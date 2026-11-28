@@ -5,6 +5,7 @@ import {
   formatServiceType,
   formatSpecies,
   statusBadgeClass,
+  shopTimeZone,
 } from "@/lib/utils";
 import Link from "next/link";
 import ProfileFacts from "@/components/ProfileFacts";
@@ -707,13 +708,13 @@ export default async function CustomerDetailPage(props: PageProps) {
                   {customer.appointments.map((appt) => (
                     <tr key={appt.id} className="hover:bg-well transition-colors">
                       <td className="px-3 py-2 text-stone-600 whitespace-nowrap">
-                        {new Date(appt.scheduledAt).toLocaleDateString("en-US", {
+                        {new Date(appt.scheduledAt).toLocaleDateString("en-US", { timeZone: shopTimeZone(),
                           month: "short",
                           day: "numeric",
                           year: "numeric",
                         })}
                         <span className="text-stone-400 ml-1.5">
-                          {new Date(appt.scheduledAt).toLocaleTimeString("en-US", {
+                          {new Date(appt.scheduledAt).toLocaleTimeString("en-US", { timeZone: shopTimeZone(),
                             hour: "numeric",
                             minute: "2-digit",
                           })}

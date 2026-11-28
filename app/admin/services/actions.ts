@@ -221,12 +221,13 @@ export async function adjustBasePrices(formData: FormData): Promise<void> {
     where: { pricingMode: PricingMode.BASE, basePriceCents: { not: null } },
   });
 
-  for (const service of services) {
+  // One transaction: a failure part-way must not leave half the menu moved.
+  await prisma.$transaction(services.map((service) => {
     const current = service.basePriceCents ?? 0;
     // A flat cut must not take a price below zero.
     const moved = byAmount ? Math.max(0, current + deltaCents) : current * (1 + value / 100);
     const basePriceCents = roundToStep(moved);
-    await prisma.service.update({
+    return prisma.service.update({
       where: { id: service.id },
       data: {
         basePriceCents,
@@ -238,7 +239,7 @@ export async function adjustBasePrices(formData: FormData): Promise<void> {
         }),
       },
     });
-  }
+  }));
 
   const by = byAmount
     ? `${deltaCents < 0 ? "-" : "+"}${formatCents(Math.abs(deltaCents))}`

@@ -2,10 +2,11 @@ import { prisma } from "@/lib/prisma";
 import { shopDayKey } from "@/lib/utils";
 import { shopMoment } from "@/lib/shop-time";
 import ServicePicker from "@/components/ServicePicker";
-import { PageShell, PageSection, Well } from "@/components/ui";
+import { PageShell, PageSection, Well, SubmitButton } from "@/components/ui";
 import { getServiceOptions } from "@/lib/appointment-services";
 import { createAppointment } from "@/lib/create-appointment";
 import { auth } from "@/lib/auth";
+import { requireFeature } from "@/lib/auth-guards";
 import { getConfig } from "@/lib/config";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
@@ -78,12 +79,12 @@ export default async function PortalNewAppointmentPage(props: {
           <PageSection tone="muted">
             <SignaturePad />
             <div className="mt-3 flex justify-end">
-              <button
-                type="submit"
-                className="bg-brand-600 hover:bg-brand-700 text-brand-on-600 hover:text-brand-on-700 px-5 py-2 rounded-lg text-sm font-semibold"
+              <SubmitButton
+                pendingLabel="Saving…"
+                className="bg-brand-600 hover:bg-brand-700 text-brand-on-600 hover:text-brand-on-700 px-5 py-2 rounded-lg text-sm font-semibold disabled:opacity-60"
               >
                 Accept and continue
-              </button>
+              </SubmitButton>
             </div>
           </PageSection>
         </form>
@@ -150,6 +151,13 @@ now.getTime() + (config.bookingWindowDays ?? 30) * 24 * 60 * 60 * 1000
     if (!session || session.user.userType !== "customer") redirect("/login");
 
     const customerId = session.user.id;
+
+    // The page checks both of these while rendering, but an action is its own
+    // endpoint: re-ask here, and send the customer back to the page that
+    // explains — the switch-off notice, or the documents to sign.
+    await requireFeature("featureOnlineBooking");
+    if ((await outstandingDocuments(customerId)).length > 0) redirect("/portal/appointments/new");
+
     const petId = formData.get("petId") as string;
     const preferredDate = formData.get("preferredDate") as string;
     const preferredTime = formData.get("preferredTime") as string;
@@ -301,12 +309,12 @@ now.getTime() + (config.bookingWindowDays ?? 30) * 24 * 60 * 60 * 1000
             </div>
 
             <div className="flex items-center gap-3 pt-1">
-              <button
-                type="submit"
-                className="bg-brand-600 hover:bg-brand-700 text-brand-on-600 hover:text-brand-on-700 px-6 py-2.5 rounded-lg text-sm font-semibold transition-colors"
+              <SubmitButton
+                pendingLabel="Requesting…"
+                className="bg-brand-600 hover:bg-brand-700 text-brand-on-600 hover:text-brand-on-700 px-6 py-2.5 rounded-lg text-sm font-semibold transition-colors disabled:opacity-60"
               >
                 Request Appointment
-              </button>
+              </SubmitButton>
               <Link
                 href="/portal/appointments"
                 className="text-sm text-stone-500 hover:text-stone-800 transition-colors"

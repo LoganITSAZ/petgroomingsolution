@@ -12,11 +12,25 @@ import { OCCUPYING_STATUSES } from "@/lib/stations";
 import { syncRewardForVisit } from "@/lib/rewards";
 
 /**
- * One place where a status change happens, so the API route, the kiosk and the
+ * One place where a status change happens, so the kiosk route and the
  * staff screens all produce the same side effects: an audit row, the station
  * display refresh, the kennel release, and — once the last dog of a household
  * is done — the message telling the owner.
  */
+
+/** Statuses that mean the groom is done, whichever the visit entered first. */
+const FINISHED: AppointmentStatus[] = [
+  AppointmentStatus.COMPLETE,
+  AppointmentStatus.READY_PICKUP,
+  AppointmentStatus.PICKED_UP,
+];
+/** Back to work: the groom is not finished any more. */
+const REOPENS: AppointmentStatus[] = [
+  AppointmentStatus.CHECKED_IN,
+  AppointmentStatus.IN_PROGRESS,
+  AppointmentStatus.DRYING,
+  AppointmentStatus.FINISHING,
+];
 
 /** A pet that has left, or never arrived, holds nothing. */
 const RELEASES_KENNEL: AppointmentStatus[] = [
@@ -72,13 +86,27 @@ type StatusChange = {
 /** The change and its side effects on the floor. Tells nobody. */
 async function applyStatus({ appointmentId, status, note, staffId }: StatusChange) {
   const now = new Date();
+  const stamps = await prisma.appointment.findUnique({
+    where: { id: appointmentId },
+    select: { checkedInAt: true, completedAt: true },
+  });
 
   const updated = await prisma.appointment.update({
     where: { id: appointmentId },
     data: {
       status,
-      checkedInAt: status === AppointmentStatus.CHECKED_IN ? now : undefined,
-      completedAt: status === AppointmentStatus.COMPLETE ? now : undefined,
+      // Arrival is stamped once. Moving a pet back to Waiting is CHECKED_IN
+      // again, and restamping it reset the turnaround clock, the learned
+      // duration and the "checked in 30 minutes, nothing started" alert.
+      checkedInAt: status === AppointmentStatus.CHECKED_IN && !stamps?.checkedInAt ? now : undefined,
+      // Finished is the first entry into any finished status — a board move
+      // straight to Waiting Pickup skips COMPLETE — and going back to work
+      // clears it, so a groom that was reopened is timed to its real end.
+      completedAt: FINISHED.includes(status)
+        ? stamps?.completedAt ?? now
+        : REOPENS.includes(status)
+          ? null
+          : undefined,
       statusHistory: {
         create: { status, note, changedById: staffId ?? undefined },
       },
@@ -128,19 +156,38 @@ async function tellHouseholdIfReady(
   // Tidying a past day tells nobody: those dogs went home long ago.
   if (shopDayKey(visit.scheduledAt) !== shopDayKey(new Date())) return [];
   const { start, end } = shopDayRange(visit.scheduledAt);
-  const household = await prisma.appointment.findMany({
-    where: { customerId: visit.customerId, scheduledAt: { gte: start, lt: end } },
-    select: { id: true, status: true, statusHistory: { where: { status: AppointmentStatus.READY_PICKUP }, select: { id: true }, take: 1 } },
+
+  // Read the household and claim the dogs under one per-household lock. Two
+  // groomers finishing the last two dogs at once both saw "all done"; without
+  // the lock each claimed one dog and the owner got two messages, or both
+  // claimed both and got the lot twice. This request's own change is already
+  // committed, so whichever takes the lock second still sees it.
+  const claimed = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`household:${visit.customerId}`}))`;
+    const household = await tx.appointment.findMany({
+      where: { customerId: visit.customerId, scheduledAt: { gte: start, lt: end } },
+      select: { id: true, status: true, statusHistory: { where: { status: AppointmentStatus.READY_PICKUP }, select: { id: true }, take: 1 } },
+    });
+    // A visit already told stays where staff put it: taking an early "ready"
+    // back to complete must not bounce it and ring the owner a second time.
+    const ready = householdReadyToTell(household).filter(
+      (id) => !household.find((member) => member.id === id)?.statusHistory.length
+    );
+    if (ready.length > 0) {
+      await tx.appointment.updateMany({
+        where: { id: { in: ready }, status: AppointmentStatus.COMPLETE },
+        data: { status: AppointmentStatus.READY_PICKUP },
+      });
+    }
+    return ready;
   });
-  // A visit already told stays where staff put it: taking an early "ready"
-  // back to complete must not bounce it and ring the owner a second time.
-  const ready = householdReadyToTell(household).filter(
-    (id) => !household.find((member) => member.id === id)?.statusHistory.length
-  );
-  for (const id of ready) {
+
+  // The side effects — history row, kiosk, kennel — for each dog this request
+  // owns, outside the lock.
+  for (const id of claimed) {
     await applyStatus({ appointmentId: id, status: AppointmentStatus.READY_PICKUP, note: "Household finished", staffId });
   }
-  return ready;
+  return claimed;
 }
 
 /**

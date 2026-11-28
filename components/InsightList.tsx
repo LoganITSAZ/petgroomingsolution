@@ -9,9 +9,9 @@ import { snoozeShopInsight } from "@/app/staff/insight-actions";
  */
 
 const TONE: Record<Insight["tone"], { border: string; dot: string; surface: string; title: string }> = {
-  neutral: { border: "border-sky-200", dot: "bg-sky-500", surface: "bg-sky-50/70", title: "text-sky-950" },
-  opportunity: { border: "border-emerald-200", dot: "bg-emerald-500", surface: "bg-emerald-50/70", title: "text-emerald-950" },
-  warning: { border: "border-amber-300", dot: "bg-amber-500", surface: "bg-amber-50/80", title: "text-amber-950" },
+  neutral: { border: "border-sky-200", dot: "bg-sky-500", surface: "bg-sky-50/70", title: "text-sky-900" },
+  opportunity: { border: "border-emerald-200", dot: "bg-emerald-500", surface: "bg-emerald-50/70", title: "text-emerald-900" },
+  warning: { border: "border-amber-300", dot: "bg-amber-500", surface: "bg-amber-50/80", title: "text-amber-900" },
 };
 
 export default function InsightList({

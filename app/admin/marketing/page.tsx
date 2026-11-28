@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { shopDateTimeLocalValue } from "@/lib/shop-time";
 import type { Promotion, Service } from "@prisma/client";
 import { promotionState } from "@/lib/promotions";
 import { formatShopDate, formatShopTime } from "@/lib/utils";
@@ -48,12 +49,9 @@ const inputClass =
   "w-full border border-stone-200 rounded-lg px-3 py-2 text-sm ";
 
 /** datetime-local wants "YYYY-MM-DDTHH:mm". */
+/** An instant as the shop's wall clock, the inverse of the action's parse. */
 function toLocalInput(value: Date | null): string {
-  if (!value) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}T${pad(
-    value.getHours()
-  )}:${pad(value.getMinutes())}`;
+  return value ? shopDateTimeLocalValue(value) : "";
 }
 
 function PromotionFields({

@@ -147,10 +147,16 @@ async function saveSettings(formData: FormData) {
     Math.max(1, parseInt((formData.get("overtimeWeeklyHours") as string) ?? "40", 10) || 40)
   );
 
-  const bookingLeadHours = parseInt((formData.get("bookingLeadHours") as string) ?? "2", 10);
-  const bookingWindowDays = parseInt((formData.get("bookingWindowDays") as string) ?? "30", 10);
-  const walkInWindowStart = formData.get("walkInWindowStart") as string;
-  const walkInWindowEnd = formData.get("walkInWindowEnd") as string;
+  // Same shape as the numbers above: a blank or garbled box falls back to the
+  // default rather than reaching Prisma as NaN, and nothing goes negative.
+  const bookingLeadHours = Math.max(0, parseInt((formData.get("bookingLeadHours") as string) ?? "2", 10) || 0);
+  const bookingWindowDays = Math.max(1, parseInt((formData.get("bookingWindowDays") as string) ?? "30", 10) || 30);
+  const clock = (name: string, fallback: string) => {
+    const value = String(formData.get(name) ?? "").trim();
+    return /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : fallback;
+  };
+  const walkInWindowStart = clock("walkInWindowStart", "09:00");
+  const walkInWindowEnd = clock("walkInWindowEnd", "15:00");
 
   await prisma.systemConfig.update({
     where: { id: "global" },

@@ -325,10 +325,6 @@ export async function updateServices(formData: FormData): Promise<void> {
   if (!services) back(appointmentId, "?error=no_services");
 
   await setAppointmentServices(appointmentId, services);
-  await prisma.appointment.update({
-    where: { id: appointmentId },
-    data: { serviceType: services.primaryType },
-  });
 
   back(appointmentId, "?services=1");
 }

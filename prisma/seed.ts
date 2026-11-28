@@ -1,6 +1,7 @@
 import { PrismaClient, Prisma, StationRole } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { DEFAULT_BUSINESS_HOURS } from "../lib/config";
+import { typeForCategory } from "../lib/pricing";
 import {
   DEFAULT_EMAIL_FROM_ADDRESS,
   DEFAULT_SHOP_ADDRESS,
@@ -139,69 +140,66 @@ async function main() {
   // quotes a range.
   const services: Prisma.ServiceCreateInput[] = [
     {
-      type: "BATH_AND_TIDY", category: "BATH", name: "Bath + Tidy", species: "DOG", sortOrder: 10,
+      type: typeForCategory("BATH"), category: "BATH", name: "Bath + Tidy", species: "DOG", sortOrder: 10,
       description: "Bath, blow-dry, brush out and a tidy trim.",
       priceSmallCents: 4500, priceMediumCents: 6000, priceLargeCents: 8500, priceXlCents: 12000,
       durationMins: 60,
     },
     {
-      type: "BATH_AND_TRIM", category: "BATH", name: "Bath + Trim", species: "DOG", sortOrder: 20,
+      type: typeForCategory("BATH"), category: "BATH", name: "Bath + Trim", species: "DOG", sortOrder: 20,
       description: "Everything in Bath + Tidy plus a full trim.",
       priceSmallCents: 5500, priceMediumCents: 7500, priceLargeCents: 10000, priceXlCents: 14500,
       durationMins: 90,
     },
     {
-      type: "FULL_GROOM", category: "GROOM", name: "Full Groom", species: "DOG", sortOrder: 30,
+      type: typeForCategory("GROOM"), category: "GROOM", name: "Full Groom", species: "DOG", sortOrder: 30,
       description: "Full cut and style with a bath.",
       priceSmallCents: 7500, priceMediumCents: 10000, priceLargeCents: 14000, priceXlCents: 19000,
       durationMins: 120,
     },
     {
-      type: "NAIL_TRIM", category: "NAILS", name: "Nail Trim", species: "DOG", sortOrder: 40,
+      type: typeForCategory("NAILS"), category: "NAILS", name: "Nail Trim", species: "DOG", sortOrder: 40,
       priceSmallCents: 1700, priceMediumCents: 2000, priceLargeCents: 2500, priceXlCents: 3000,
       durationMins: 15, walkInEligible: true,
     },
     {
-      type: "NAIL_GRIND", category: "NAILS", name: "Nail Grind", species: "DOG", sortOrder: 50,
+      type: typeForCategory("NAILS"), category: "NAILS", name: "Nail Grind", species: "DOG", sortOrder: 50,
       description: "Nails ground smooth after trimming.",
       priceSmallCents: 2000, priceMediumCents: 2500, priceLargeCents: 3000, priceXlCents: 3500,
       durationMins: 20, walkInEligible: true,
     },
     {
-      type: "TEETH_BRUSHING", category: "DENTAL", name: "Teeth Brushing", sortOrder: 60,
+      type: typeForCategory("DENTAL"), category: "DENTAL", name: "Teeth Brushing", sortOrder: 60,
       priceFlatCents: 1500, durationMins: 10, walkInEligible: true,
     },
     {
-      type: "EAR_CLEANING", category: "EARS", name: "Ear Cleaning", sortOrder: 70,
+      type: typeForCategory("EARS"), category: "EARS", name: "Ear Cleaning", sortOrder: 70,
       priceFlatCents: 1500, durationMins: 10, walkInEligible: true,
     },
     {
-      type: "GLAND_EXPRESSION", category: "ADD_ON", name: "Gland Expression", sortOrder: 80,
+      type: typeForCategory("ADD_ON"), category: "ADD_ON", name: "Gland Expression", sortOrder: 80,
       priceFlatCents: 2000, durationMins: 10, walkInEligible: true,
     },
     {
-      type: "BATH_AND_TIDY", category: "BATH", name: "Bath / Comb / Nails", species: "CAT", sortOrder: 110,
+      type: typeForCategory("BATH"), category: "BATH", name: "Bath / Comb / Nails", species: "CAT", sortOrder: 110,
       description: "Bath, comb out and nail trim for cats.",
       priceFlatCents: 5500, priceMaxCents: 7000, durationMins: 60,
     },
     {
-      type: "FULL_GROOM", category: "GROOM", name: "Cat Haircut", species: "CAT", sortOrder: 120,
+      type: typeForCategory("GROOM"), category: "GROOM", name: "Cat Haircut", species: "CAT", sortOrder: 120,
       priceFlatCents: 9500, priceMaxCents: 13000, durationMins: 90,
     },
     {
-      type: "LION_CUT", category: "GROOM", name: "Lion Cut", species: "CAT", sortOrder: 130,
+      type: typeForCategory("GROOM"), category: "GROOM", name: "Lion Cut", species: "CAT", sortOrder: 130,
       description: "Shaved body with fluffy head, paws and tail.",
       priceFlatCents: 8500, priceMaxCents: 11000, durationMins: 90,
     },
   ];
 
-  for (const service of services) {
-    await prisma.service.upsert({
-      where: { name: service.name },
-      update: {},
-      create: service,
-    });
-  }
+  // The catalog, the surcharges and the breed guides are a starting point
+  // written once. The seed runs on every deploy, so seeding by name would put
+  // back a service the shop deleted or renamed — on the public price list.
+  if ((await prisma.service.count()) === 0) await prisma.service.createMany({ data: services as Prisma.ServiceCreateManyInput[] });
   console.log(`✓ ${services.length} catalog services`);
 
   // Published surcharges
@@ -214,10 +212,7 @@ async function main() {
     // that does not charge one deactivates the row.
     { label: "Missed appointment", minCents: 2500, note: "Added to the next visit after a no-show.", sortOrder: 40 },
   ];
-  for (const surcharge of surcharges) {
-    const existing = await prisma.surcharge.findFirst({ where: { label: surcharge.label } });
-    if (!existing) await prisma.surcharge.create({ data: surcharge });
-  }
+  if ((await prisma.surcharge.count()) === 0) await prisma.surcharge.createMany({ data: surcharges });
   console.log(`✓ ${surcharges.length} surcharges`);
 
   // Breed reference for the station job aid. These are widely documented coat
@@ -391,14 +386,17 @@ async function main() {
     },
   ];
 
-  for (const guide of breedGuides) {
-    await prisma.breedGuide.upsert({
-      where: { breed: guide.breed },
-      // The guide text is the shop's once it exists; the stock photo is ours to
-      // fill in, so a shop that seeded before this column existed still gets one.
-      update: { photoUrl: guide.photoUrl },
-      create: guide,
-    });
+  if ((await prisma.breedGuide.count()) === 0) {
+    await prisma.breedGuide.createMany({ data: breedGuides });
+  } else {
+    // The guide is the shop's once it exists. The stock photo only fills a
+    // blank, so a photo the shop chose survives the next deploy.
+    for (const guide of breedGuides) {
+      await prisma.breedGuide.updateMany({
+        where: { breed: guide.breed, photoUrl: null },
+        data: { photoUrl: guide.photoUrl },
+      });
+    }
   }
   console.log(`✓ ${breedGuides.length} breed guides`);
 
@@ -410,5 +408,10 @@ async function main() {
 }
 
 main()
-  .catch(console.error)
+  // A failed seed must fail the deploy: Compose starts the app only after the
+  // migrate step exits 0, and a swallowed error left it running with no admin.
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
   .finally(() => prisma.$disconnect());

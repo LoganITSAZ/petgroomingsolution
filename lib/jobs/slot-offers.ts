@@ -6,6 +6,7 @@ import { isEnabled } from "@/lib/features";
 import { rhythmsFor } from "@/lib/rhythm";
 import { smsSlotOffer } from "@/lib/sms";
 import { currentShopTime, formatShopDate, formatShopTime } from "@/lib/utils";
+import { liveChannels, reminderChannels } from "./reminders";
 import type { JobResult, ScheduledJob } from "./types";
 
 /**
@@ -88,9 +89,7 @@ type Household = {
 
 async function offer(slot: { id: string; scheduledAt: Date }, customer: Household): Promise<boolean> {
   const config = await getConfig();
-  const channels: string[] = [];
-  if (config.featureEmailNotify && customer.email) channels.push("EMAIL");
-  if (config.featureSmsNotify && customer.phone && !customer.smsOptOut) channels.push("SMS");
+  const channels = reminderChannels(liveChannels(config), customer);
   if (channels.length === 0) return false; // Nothing to send; do not burn the claim.
 
   /*
@@ -164,7 +163,7 @@ export async function offerCancelledSlots(now: Date = new Date()): Promise<JobRe
       status: AppointmentStatus.CANCELLED,
       scheduledAt: { gte: earliest, lte: latest },
     },
-    select: { id: true, scheduledAt: true },
+    select: { id: true, scheduledAt: true, customerId: true },
     orderBy: { scheduledAt: "asc" },
   });
   if (slots.length === 0) return { status: "ran", acted: 0, detail: "no free slots to offer" };
@@ -198,8 +197,11 @@ export async function offerCancelledSlots(now: Date = new Date()): Promise<JobRe
   let acted = 0;
 
   for (const slot of slots) {
+    // Never offer a slot to the household that just gave it up: with nothing
+    // booked and a due date on that very day, they otherwise rank first.
+    const others = new Map([...rhythms].filter(([customerId]) => customerId !== slot.customerId));
     const ranked = rankForSlot(
-      rhythms,
+      others,
       slot.scheduledAt,
       config.slotOfferWindowDays,
       config.slotOfferMaxRecipients

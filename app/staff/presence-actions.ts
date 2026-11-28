@@ -30,7 +30,10 @@ export async function setMyPresence(formData: FormData): Promise<void> {
 
   await setPresence(staffId, requested as StaffPresence);
   refresh();
-  redirect((formData.get("returnTo") as string | null) || "/staff");
+  // Only back into the back office: a posted absolute or protocol-relative
+  // URL would make this an open redirect.
+  const returnTo = (formData.get("returnTo") as string | null) ?? "";
+  redirect(/^\/(staff|admin)(\/|\?|$)/.test(returnTo) ? returnTo : "/staff");
 }
 
 /**

@@ -1,7 +1,7 @@
 import { Resend } from "resend";
 import { getConfig } from "@/lib/config";
-import { DEFAULT_SHOP_NAME, SHOP_MAIL_DOMAIN } from "@/lib/branding";
-import { formatShopDate, formatShopTime } from "@/lib/utils";
+import { SHOP_MAIL_DOMAIN } from "@/lib/branding";
+import { formatShopDate, formatShopTime, shopTimeZone } from "@/lib/utils";
 import { joinPetNames } from "@/lib/visit-time";
 
 /**
@@ -27,7 +27,8 @@ async function getFrom(): Promise<string> {
   // set and drift out of step with it.
   return config.emailFromAddress
     ? `${config.shopName} <${config.emailFromAddress}>`
-    : process.env.EMAIL_FROM ?? `${DEFAULT_SHOP_NAME} <no-reply@${SHOP_MAIL_DOMAIN}>`;
+    // `||`, not `??`: Compose passes an unset EMAIL_FROM as "", which is not nullish.
+    : process.env.EMAIL_FROM || `${config.shopName} <no-reply@${SHOP_MAIL_DOMAIN}>`;
 }
 
 export async function sendBookingConfirmation({
@@ -53,7 +54,7 @@ export async function sendBookingConfirmation({
   }
 
   const from = await getFrom();
-  const dateStr = scheduledAt.toLocaleDateString("en-US", {
+  const dateStr = scheduledAt.toLocaleDateString("en-US", { timeZone: shopTimeZone(),
     weekday: "long",
     year: "numeric",
     month: "long",

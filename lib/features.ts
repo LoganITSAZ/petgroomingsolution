@@ -119,8 +119,8 @@ export const FEATURES: Feature[] = [
   },
   {
     key: "featureWalkInPortal",
-    label: "Walk-In Check-In Portal",
-    blurb: "Customers register their own arrival. Off, the counter checks walk-ins in.",
+    label: "Walk-Ins",
+    blurb: "The website shows walk-in hours and whether walk-ins are being taken right now. Off, it says walk-ins are unavailable.",
     group: "Customers",
     offMeans: "silent",
   },

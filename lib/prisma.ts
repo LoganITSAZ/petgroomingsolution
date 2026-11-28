@@ -10,4 +10,6 @@ export const prisma =
     log: process.env.NODE_ENV === "development" ? ["query", "error", "warn"] : ["error"],
   });
 
-if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;
+// Cached in production too: Next can instantiate a module more than once per
+// process, and every extra client is another connection pool.
+globalForPrisma.prisma = prisma;

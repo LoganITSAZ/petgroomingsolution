@@ -3,7 +3,7 @@ import { resolveSelectedServices, sendBookingNotifications, sizePetById } from "
 import { validateBookingTime, type BookingRefusalCode } from "@/lib/booking-validation";
 import { getConfig } from "@/lib/config";
 import { bookingGroomerFor } from "@/lib/groomer-fit-queries";
-import { isWaitingUnplaced, kennelDemand, placeInKennel } from "@/lib/kennels";
+import { isWaitingUnplaced, kennelAvailableFor, placeInKennel } from "@/lib/kennels";
 import type { PetSize } from "@/lib/pet-size";
 import { quoteLine } from "@/lib/pricing";
 import { bookingRateSnapshot } from "@/lib/pricing-tiers";
@@ -33,11 +33,13 @@ import { learnedSlotForPet } from "@/lib/visit-duration";
  * problem to solve, not the software's to refuse.
  */
 
+// Never `customer: true` / `staff: true`: those rows carry the password hash
+// and, for staff, pay rates, and this payload has been returned to callers.
 export const APPOINTMENT_INCLUDE = {
   pet: true,
-  customer: true,
+  customer: { select: { id: true, firstName: true, lastName: true, email: true, phone: true } },
   station: true,
-  staff: true,
+  staff: { select: { id: true, name: true } },
   statusHistory: { orderBy: { changedAt: "asc" as const } },
 } as const;
 
@@ -205,8 +207,9 @@ export async function createAppointment(
   // booking over capacity are making a decision, not a mistake.
   if (needsKennel && input.enforceCustomerRules) {
     const { start, end } = shopDayRange(input.scheduledAt);
-    const demand = await kennelDemand(start, end);
-    if (demand.free <= 0) {
+    // kennelAvailableFor, not demand.free: a shop with no kennels has a
+    // capacity of zero, which is no kennel UI rather than "full every day".
+    if (!(await kennelAvailableFor(start, end)).ok) {
       return {
         ok: false,
         code: "NO_KENNEL",

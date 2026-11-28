@@ -237,50 +237,55 @@ export async function redeemReward({
   const config = await getConfig();
   if (!config.featureRewards) return { ok: false, reason: "Rewards are switched off." };
 
-  const card = await rewardCard(customerId);
-  if (card.available < 1) return { ok: false, reason: "This customer has no reward to redeem." };
+  // Check and write under one per-customer lock: two taps, or the counter and
+  // the portal at once, otherwise both pass the balance check and redeem one
+  // reward twice. The lock is released when the transaction ends.
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`reward:${customerId}`}))`;
 
-  // Applying it to a visit is the whole point of a cash reward, so the visit
-  // has to be this customer's and it has to still be open — repricing a
-  // visit the customer has already collected and paid for is not a discount,
-  // it is an edit to history.
-  let discountCents = 0;
-  let visitId: string | undefined;
+    const card = await rewardCard(customerId);
+    if (card.available < 1) return { ok: false, reason: "This customer has no reward to redeem." };
 
-  if (appointmentId) {
-    const appointment = await prisma.appointment.findUnique({
-      where: { id: appointmentId },
-      select: {
-        id: true,
-        customerId: true,
-        status: true,
-        pricingDiscountCents: true,
-        rewardDiscountCents: true,
-        services: { select: { priceCents: true } },
-      },
-    });
+    // Applying it to a visit is the whole point of a cash reward, so the visit
+    // has to be this customer's and it has to still be open — repricing a
+    // visit the customer has already collected and paid for is not a discount,
+    // it is an edit to history.
+    let discountCents = 0;
+    let visitId: string | undefined;
 
-    if (!appointment || appointment.customerId !== customerId) {
-      return { ok: false, reason: "That visit does not belong to this customer." };
+    if (appointmentId) {
+      const appointment = await tx.appointment.findUnique({
+        where: { id: appointmentId },
+        select: {
+          id: true,
+          customerId: true,
+          status: true,
+          pricingDiscountCents: true,
+          rewardDiscountCents: true,
+          services: { select: { priceCents: true } },
+        },
+      });
+
+      if (!appointment || appointment.customerId !== customerId) {
+        return { ok: false, reason: "That visit does not belong to this customer." };
+      }
+      if (SETTLED.includes(appointment.status)) {
+        return { ok: false, reason: "That visit is already closed." };
+      }
+
+      const listCents = appointment.services.reduce((sum, line) => sum + (line.priceCents ?? 0), 0);
+      const afterRate = Math.max(
+        0,
+        listCents - (appointment.pricingDiscountCents ?? 0) - appointment.rewardDiscountCents
+      );
+      discountCents = rewardDiscountFor(afterRate, config.rewardValueCents);
+
+      if (discountCents === 0) {
+        return { ok: false, reason: "There is nothing left on that bill to discount." };
+      }
+      visitId = appointment.id;
     }
-    if (SETTLED.includes(appointment.status)) {
-      return { ok: false, reason: "That visit is already closed." };
-    }
 
-    const listCents = appointment.services.reduce((sum, line) => sum + (line.priceCents ?? 0), 0);
-    const afterRate = Math.max(
-      0,
-      listCents - (appointment.pricingDiscountCents ?? 0) - appointment.rewardDiscountCents
-    );
-    discountCents = rewardDiscountFor(afterRate, config.rewardValueCents);
-
-    if (discountCents === 0) {
-      return { ok: false, reason: "There is nothing left on that bill to discount." };
-    }
-    visitId = appointment.id;
-  }
-
-  await prisma.$transaction(async (tx) => {
     await tx.rewardRedemption.create({
       data: {
         customerId,
@@ -298,9 +303,9 @@ export async function redeemReward({
         data: { rewardDiscountCents: { increment: discountCents } },
       });
     }
-  });
 
-  return { ok: true, discountCents };
+    return { ok: true as const, discountCents };
+  });
 }
 
 /** The card's history, newest first, for the customer's page. */

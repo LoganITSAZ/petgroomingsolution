@@ -91,7 +91,12 @@ export function predictionsFrom(
 /** The next `days` shop days, starting today. */
 function upcomingDays(days: number, now: Date): Date[] {
   const { start } = shopDayRange(now);
-  return Array.from({ length: days }, (_, offset) => new Date(start.getTime() + offset * DAY_MS));
+  // Re-snap each step to the shop's midnight: across a DST change a day is 23
+  // or 25 hours, and adding 24 lands on the wrong day, repeating one and
+  // dropping another. Noon is safely inside the intended day either way.
+  return Array.from({ length: days }, (_, offset) =>
+    shopDayRange(new Date(start.getTime() + offset * DAY_MS + DAY_MS / 2)).start
+  );
 }
 
 /**
@@ -133,7 +138,7 @@ export async function demandForecast(
   now: Date = new Date()
 ): Promise<DemandDay[]> {
   const dayList = upcomingDays(days, now);
-  const windowEnd = new Date(dayList[dayList.length - 1].getTime() + DAY_MS);
+  const windowEnd = shopDayRange(dayList[dayList.length - 1]).end;
 
   const [booked, expected] = await Promise.all([
     prisma.appointment.findMany({

@@ -10,7 +10,7 @@ export default function BiteHistoryIndicator({ petName }: { petName: string }) {
     <span className="relative inline-flex shrink-0 align-middle"
       onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
       <button type="button" aria-label={`${petName}: bite history recorded`}
-        aria-describedby={open ? id : undefined} aria-expanded={open}
+        aria-describedby={open ? id : undefined}
         className="inline-flex h-7 w-7 items-center justify-center rounded text-red-700 dark:text-red-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
         onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
         onClick={() => setOpen(true)}

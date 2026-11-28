@@ -63,7 +63,7 @@ const MANAGE_NAV: NavItem[] = [
   { href: "/admin/loyalty", label: "Loyalty Tiers" },
   { href: "/admin/staff", label: "Staff" },
   { href: "/admin/schedule", label: "Scheduling" },
-  { href: "/admin/stations", label: "Stations" },
+  { href: "/admin/stations", label: "Manage Stations" },
   { href: "/admin/marketing", label: "Marketing" },
   { href: "/admin/testimonials", label: "Testimonials", feature: "featureTestimonials" },
 ];

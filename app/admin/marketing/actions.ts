@@ -1,6 +1,7 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
+import { shopDateTimeLocal } from "@/lib/shop-time";
 import { requireManager } from "@/lib/auth-guards";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -17,12 +18,15 @@ function done(params: string): never {
   redirect(`/admin/marketing${params}`);
 }
 
-/** Datetime-local strings are wall clock; empty means an open bound. */
+/**
+ * Datetime-local strings are the *shop's* wall clock; empty means an open
+ * bound. `new Date(raw)` read them in the server's zone, UTC in production,
+ * so every promotion window was off by the shop's offset.
+ */
 function parseWhen(value: FormDataEntryValue | null): Date | null | "invalid" {
   const raw = ((value as string | null) ?? "").trim();
   if (!raw) return null;
-  const parsed = new Date(raw);
-  return Number.isNaN(parsed.getTime()) ? "invalid" : parsed;
+  return shopDateTimeLocal(raw) ?? "invalid";
 }
 
 export async function savePromotion(formData: FormData): Promise<void> {

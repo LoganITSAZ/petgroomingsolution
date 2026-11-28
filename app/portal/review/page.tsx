@@ -8,7 +8,7 @@ import { requireFeature } from "@/lib/auth-guards";
 import { RATING_MAX, readRating, testimonialState } from "@/lib/testimonials";
 import { formatShopDate } from "@/lib/utils";
 import Stars from "@/components/Stars";
-import { PageShell, PageSection } from "@/components/ui";
+import { PageShell, PageSection, SubmitButton } from "@/components/ui";
 import SaveToast from "@/components/SaveToast";
 
 // Screen readers announce the title first; without one every page in the
@@ -20,6 +20,7 @@ export const dynamic = "force-dynamic";
 
 const NOTICES: Record<string, string> = {
   quote_required: "Write a line or two before sending it.",
+  quote_too_long: "Please keep it under 600 characters.",
   no_visits: "Reviews are open once a visit has been finished.",
 };
 
@@ -75,6 +76,8 @@ export default async function PortalReviewPage(props: PageProps) {
 
     const quote = ((formData.get("quote") as string | null) ?? "").trim();
     if (!quote) redirect("/portal/review?error=quote_required");
+    // The textarea's maxLength is presentation; this is the limit.
+    if (quote.length > 600) redirect("/portal/review?error=quote_too_long");
 
     // Re-checked here rather than trusted from the render: the form was drawn
     // a while ago and this is the only place it is enforced.
@@ -188,12 +191,12 @@ export default async function PortalReviewPage(props: PageProps) {
               — first name and last initial, never your full name or contact details.
             </p>
 
-            <button
-              type="submit"
-              className="bg-brand-600 hover:bg-brand-700 text-brand-on-600 hover:text-brand-on-700 px-5 py-2 rounded-lg text-sm font-bold transition-colors"
+            <SubmitButton
+              pendingLabel="Sending…"
+              className="bg-brand-600 hover:bg-brand-700 text-brand-on-600 hover:text-brand-on-700 px-5 py-2 rounded-lg text-sm font-bold transition-colors disabled:opacity-60"
             >
               Send to the shop
-            </button>
+            </SubmitButton>
           </form>
         </PageSection>
       )}

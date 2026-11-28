@@ -1,6 +1,7 @@
 import { AppointmentStatus, NotificationKind, Prisma, type SystemConfig } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getConfig } from "@/lib/config";
+import { isEnabled } from "@/lib/features";
 import { sendAppointmentReminder } from "@/lib/email";
 import { smsAppointmentReminder } from "@/lib/sms";
 import { formatShopDate, formatShopTime } from "@/lib/utils";
@@ -80,6 +81,18 @@ export function reminderChannels(config: ReminderChannelConfig, customer: Remind
   return channels;
 }
 
+/**
+ * The channels that can actually deliver, not the raw switches: SMS switched
+ * on without Twilio credentials claimed the message and then sent nothing, so
+ * the customer was marked reminded for good. Every job reads this.
+ */
+export function liveChannels(config: SystemConfig): ReminderChannelConfig {
+  return {
+    featureEmailNotify: isEnabled(config, "featureEmailNotify"),
+    featureSmsNotify: isEnabled(config, "featureSmsNotify"),
+  };
+}
+
 /** One visit's reminder, on whichever channels the shop has switched on. */
 async function remind(
   visit: {
@@ -91,7 +104,7 @@ async function remind(
   },
   config: SystemConfig
 ): Promise<boolean> {
-  const channels = reminderChannels(config, visit.customer);
+  const channels = reminderChannels(liveChannels(config), visit.customer);
   // Nothing to send it down, so nothing is claimed. Writing the row anyway
   // would mark the visit reminded for good, and the reminder the shop switches
   // email back on for would never go.
