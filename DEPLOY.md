@@ -71,7 +71,9 @@ configuration it started with, however old that is.
 Use the `ADMIN_EMAIL` and `ADMIN_PASSWORD` values from `.env`. The account is
 created only when the database has no staff at all. **Change the password
 immediately** — Admin → Staff. The seed runs on every deploy and is idempotent:
-it never resurrects a removed account or resets an existing password.
+it never resurrects a removed account or resets an existing password, and it
+writes the starter services, surcharges and breed guides only into an empty
+catalog, so a service the shop deleted stays deleted.
 
 Then open Admin → Shop Settings and pick the shop's **Time Zone**. A new shop
 starts on `America/Phoenix`, and a VPS keeps its own clock on UTC, so this
@@ -164,8 +166,9 @@ healthcheck.
 
 The `jobs` container is a second process beside the app. It wakes every minute
 and runs whatever is owed: appointment reminders, sent `reminderHoursBefore`
-before a visit, and the rebooking nudge for households past their own usual gap
-between grooms (both in Shop Settings, both on by default). It serves
+before a visit; the rebooking nudge for households past their own usual gap
+between grooms; the morning digest to whoever runs the shop; and offers of a
+cancelled slot to the households it suits (all in Shop Settings). It serves
 no requests, so it is not a second app instance and does not affect live
 station updates.
 
@@ -192,8 +195,13 @@ volume, so one dump is the whole shop. Nightly at 3am, kept for 30 days, from
 the host's crontab (`crontab -e`; use the path the repo is cloned to):
 
 ```
-0 3 * * * cd /opt/gentlegroomer && mkdir -p backups && docker compose exec -T db pg_dump -U postgres gentlegroomer | gzip > backups/$(date +\%F).sql.gz && find backups -name '*.sql.gz' -mtime +30 -delete
+0 3 * * * cd /opt/gentlegroomer && mkdir -p backups && bash -o pipefail -c 'docker compose exec -T db pg_dump -U postgres gentlegroomer | gzip > backups/partial.sql.gz.tmp' && mv backups/partial.sql.gz.tmp backups/$(date +\%F).sql.gz && find backups -name '*.sql.gz' -mtime +30 -delete
 ```
+
+`pipefail` matters: cron's shell has none, so a failed `pg_dump` still left
+gzip writing a small, valid, empty file, and the rotation went on deleting good
+backups to make room for empty ones. Now a failed dump stops the line before
+anything is renamed or deleted.
 
 A backup on the same disk does not survive the disk. Copy `backups/` off the
 box as well — another machine, or cloud storage with `rclone`.

@@ -27,6 +27,12 @@ const nextConfig = {
   // somewhere else while a dev server is running (see: npm run build:check).
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
   allowedDevOrigins: devOrigins,
+  experimental: {
+    // Photos are capped at 2 MB each (lib/photos.ts) and the customer form
+    // posts two; the 1 MB default refused a phone photo before that cap could
+    // say "too large". Keep nginx's client_max_body_size in step.
+    serverActions: { bodySizeLimit: "5mb" },
+  },
 };
 
 export default nextConfig;

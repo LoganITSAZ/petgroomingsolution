@@ -2,10 +2,19 @@
 #   docker compose up -d --build
 # Migrations and baseline data run automatically before the app starts.
 
+# Docker's json-file driver keeps every line forever by default, on the same
+# disk as the Postgres volume. Three 10 MB files per service is weeks of logs.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     image: postgres:16-alpine
     container_name: gentlegroomer_db
+    logging: *logging
     restart: unless-stopped
     environment:
       POSTGRES_DB: gentlegroomer
@@ -32,6 +41,7 @@ services:
       context: .
       target: toolbox
     container_name: gentlegroomer_migrate
+    logging: *logging
     restart: "no"
     environment:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/gentlegroomer
@@ -64,6 +74,7 @@ services:
       context: .
       target: toolbox
     container_name: gentlegroomer_jobs
+    logging: *logging
     restart: unless-stopped
     command: ["npx", "tsx", "scripts/jobs.ts", "loop"]
     environment:
@@ -83,6 +94,7 @@ services:
       context: .
       target: runner
     container_name: gentlegroomer_app
+    logging: *logging
     restart: unless-stopped
     environment:
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@db:5432/gentlegroomer
@@ -110,6 +122,7 @@ services:
   nginx:
     image: nginx:alpine
     container_name: gentlegroomer_nginx
+    logging: *logging
     restart: unless-stopped
     ports:
       - "80:80"
@@ -120,8 +133,10 @@ services:
       - ${NGINX_CONF:-./nginx.conf}:/etc/nginx/nginx.conf:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
       - /var/www/certbot:/var/www/certbot:ro
+    # Wait for the app's healthcheck, so a fresh boot does not answer 502s.
     depends_on:
-      - app
+      app:
+        condition: service_healthy
     networks:
       - internal
 

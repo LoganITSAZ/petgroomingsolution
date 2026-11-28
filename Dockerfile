@@ -1,4 +1,5 @@
-FROM node:20-alpine AS base
+# Node 20 left support in April 2026; Next 16 runs on 22.
+FROM node:22-alpine AS base
 RUN apk add --no-cache openssl
 
 # ─── deps stage ────────────────────────────────────────────
@@ -6,12 +7,8 @@ FROM base AS deps
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 COPY package.json package-lock.json* ./
-# --legacy-peer-deps: eslint-config-next@16 peers eslint>=9 while the repo is
-# still on eslint 8 with .eslintrc.json. Nothing in this image runs eslint —
-# Next 16 dropped `next lint` — so the conflict is install-time only, and the
-# local node_modules is resolved the same way. Drop the flag once the lint
-# setup moves to eslint 9 + flat config.
-RUN npm ci --legacy-peer-deps
+# Resolved exactly as CI resolves it.
+RUN npm ci
 
 # ─── builder stage ─────────────────────────────────────────
 FROM base AS builder
@@ -35,7 +32,12 @@ COPY lib ./lib
 COPY scripts ./scripts
 COPY docker-entrypoint.sh ./
 RUN npx prisma generate
-RUN chmod +x docker-entrypoint.sh
+# COPY keeps the host's file modes; a file that is owner-only on the build
+# machine would be unreadable to `node` below.
+RUN chmod +x docker-entrypoint.sh && chmod -R a+rX lib prisma scripts
+# The migrate step and the long-running jobs sidecar need no root; node:alpine
+# ships this user.
+USER node
 CMD ["./docker-entrypoint.sh"]
 
 # ─── runner stage ──────────────────────────────────────────
