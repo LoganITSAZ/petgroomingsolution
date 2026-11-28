@@ -5,8 +5,10 @@ vi.mock("@/lib/email", () => ({ sendContactMessage: mocks.send }));
 vi.mock("@/lib/contact-form", async importOriginal => ({ ...await importOriginal<object>(), allowContactAttempt: mocks.allow }));
 import { POST } from "./route";
 const body = { name: "Sam", email: "sam@example.com", phone: "", message: "Can I book a grooming appointment?", website: "" };
-function request(data: unknown = body, origin = "http://localhost") {
-  return new Request("http://localhost/api/contact", { method: "POST", headers: { origin, "Content-Type": "application/json" }, body: JSON.stringify(data) });
+// The URL is the server's own bind address, as the standalone server builds
+// it; the browser's Host is the shop's domain. Only Origin against Host counts.
+function request(data: unknown = body, origin = "https://shop.example") {
+  return new Request("http://localhost:3000/api/contact", { method: "POST", headers: { origin, host: "shop.example", "Content-Type": "application/json" }, body: JSON.stringify(data) });
 }
 beforeEach(() => {
   vi.resetAllMocks();

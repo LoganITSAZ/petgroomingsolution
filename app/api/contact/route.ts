@@ -4,8 +4,11 @@ import { contactBody, allowContactAttempt, clientKey } from "@/lib/contact-form"
 import { sendContactMessage } from "@/lib/email";
 
 export async function POST(req: Request) {
+  // Compared with the Host the browser sent, the same check Next makes for a
+  // server action. Not `req.url`: the standalone server builds that from its
+  // own bind address, so behind nginx every real visitor looked cross-origin.
   const origin = req.headers.get("origin");
-  if (origin && origin !== new URL(req.url).origin) {
+  if (origin && !sameHost(origin, req.headers.get("x-forwarded-host") ?? req.headers.get("host"))) {
     return NextResponse.json({ error: "Please send your message from our contact page." }, { status: 403 });
   }
   if (!allowContactAttempt(clientKey(req.headers))) {
@@ -47,5 +50,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ message: config.contactSuccessMessage });
   } catch {
     return NextResponse.json({ error: "Your message could not be sent. Please try again or call the shop." }, { status: 502 });
+  }
+}
+
+function sameHost(origin: string, host: string | null): boolean {
+  try {
+    return host !== null && new URL(origin).host === host;
+  } catch {
+    return false; // "null", or anything else that is not a URL.
   }
 }

@@ -13,6 +13,19 @@ export const ALLOWED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 export type PhotoError = "too_large" | "bad_type";
 
 /**
+ * What the bytes actually are, from their first few, or null. The type a
+ * browser claims is a label on the box; this looks inside it, and the stored
+ * type is the sniffed one.
+ */
+export function sniffImageType(data: Uint8Array): string | null {
+  const at = (offset: number, ...bytes: number[]) => bytes.every((byte, i) => data[offset + i] === byte);
+  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
+  return null;
+}
+
+/**
  * Store an uploaded image. Returns the new photo's id, null when no file was
  * supplied, or an error code when the file is unusable.
  */
@@ -25,8 +38,10 @@ export async function storePhoto(
   if (!ALLOWED_PHOTO_TYPES.includes(file.type)) return { error: "bad_type" };
 
   const data = Buffer.from(await file.arrayBuffer());
+  const mimeType = sniffImageType(data);
+  if (!mimeType) return { error: "bad_type" };
   const photo = await prisma.photo.create({
-    data: { mimeType: file.type, byteSize: data.byteLength, data },
+    data: { mimeType, byteSize: data.byteLength, data },
     select: { id: true },
   });
   return { id: photo.id };
@@ -52,7 +67,9 @@ export function decodeImageDataUrl(
   const data = Buffer.from(base64, "base64");
   if (data.byteLength === 0) return null;
   if (data.byteLength > MAX_PHOTO_BYTES) return { error: "too_large" };
-  return { mimeType: mimeType.toLowerCase(), data };
+  const sniffed = sniffImageType(data);
+  if (!sniffed) return { error: "bad_type" };
+  return { mimeType: sniffed, data };
 }
 
 /** Store a drawn signature. Same row, same table, same backup as every photo. */
