@@ -189,7 +189,9 @@ async function main() {
     const source = new PrismaClient({ datasources: { db: { url: sourceUrl } } });
     try {
       const admins = await source.staff.findMany({
-        where: { roles: { hasSome: ["ADMIN", "MANAGER"] } },
+        // Only working accounts: a deactivated manager must not get a live
+        // login back on the test instance.
+        where: { roles: { hasSome: ["ADMIN", "MANAGER"] }, isActive: true },
         select: { name: true, email: true, passwordHash: true, roles: true },
       });
       for (const admin of admins) {
@@ -202,8 +204,10 @@ async function main() {
       // The seed's first-boot account is only there because the test database
       // started empty. Once the real admins are here, it is a second password
       // to keep track of.
-      if (admins.length > 0 && !admins.some((a) => a.email === DEFAULT_ADMIN_EMAIL)) {
-        await prisma.staff.deleteMany({ where: { email: DEFAULT_ADMIN_EMAIL } });
+      // The seed used ADMIN_EMAIL when set, so that is the account to drop.
+      const seedAdminEmail = process.env.ADMIN_EMAIL?.trim() || DEFAULT_ADMIN_EMAIL;
+      if (admins.length > 0 && !admins.some((a) => a.email === seedAdminEmail)) {
+        await prisma.staff.deleteMany({ where: { email: seedAdminEmail } });
       }
       console.log(`✓ mirrored ${admins.length} admin login(s) from the working database`);
     } catch (error) {

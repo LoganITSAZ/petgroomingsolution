@@ -53,3 +53,34 @@ export function canManage(roles: readonly StaffRole[]): boolean {
 export async function currentStaffCanManage(): Promise<boolean> {
   return canManage(await currentStaffRoles());
 }
+
+export type StaffEditRefusal = "admin_only" | "self_lockout";
+
+/**
+ * Whether a staff edit may go ahead. Pure, so the rule is tested on its own.
+ *
+ * A manager runs the shop but does not own the technical screens, so a manager
+ * may neither grant ADMIN nor touch an admin's row — otherwise they could make
+ * themselves an admin, or reset an admin's password and sign in as them.
+ * Nobody may remove their own access to the admin panel, or deactivate
+ * themselves: that is not recoverable from inside the app.
+ */
+export function staffEditRefusal(edit: {
+  callerId: string;
+  callerRoles: readonly StaffRole[];
+  /** null when creating. */
+  target: { id: string; roles: readonly StaffRole[] } | null;
+  nextRoles: readonly StaffRole[];
+  nextActive: boolean;
+}): StaffEditRefusal | null {
+  const callerIsAdmin = edit.callerRoles.includes(StaffRole.ADMIN);
+  if (!callerIsAdmin) {
+    if (edit.nextRoles.includes(StaffRole.ADMIN)) return "admin_only";
+    if (edit.target?.roles.includes(StaffRole.ADMIN)) return "admin_only";
+  }
+  if (edit.target?.id === edit.callerId) {
+    const losesAdmin = callerIsAdmin && !edit.nextRoles.includes(StaffRole.ADMIN);
+    if (losesAdmin || !canManage(edit.nextRoles) || !edit.nextActive) return "self_lockout";
+  }
+  return null;
+}

@@ -42,6 +42,10 @@ export default async function RegisterPage() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       redirect("/register?error=invalid_email");
     }
+    // The inputs carry maxLength; this is the limit for a post that skips them.
+    if (firstName.length > 100 || lastName.length > 100 || email.length > 254 || (phone?.length ?? 0) > 30 || password.length > 200) {
+      redirect("/register?error=too_long");
+    }
     if (password.length < 8) {
       redirect("/register?error=password_too_short");
     }

@@ -17,6 +17,7 @@ type Row = {
   subjectId: string;
   expiresAt: Date;
   usedAt: Date | null;
+  createdAt: Date;
 };
 
 const db = {
@@ -33,7 +34,11 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     // The transaction is a list of already-started operations; awaiting them is
     // enough to exercise the ordering this module depends on.
-    $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
+    // A callback transaction is handed the same mock as its client.
+    $transaction: async (ops: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)): Promise<unknown> => {
+      const { prisma } = await import("@/lib/prisma");
+      return typeof ops === "function" ? ops(prisma) : Promise.all(ops);
+    },
     customer: {
       findUnique: async ({ where }: { where: { email?: string; id?: string } }) =>
         db.customers.find((c) => c.email === where.email || c.id === where.id) ?? null,
@@ -53,8 +58,17 @@ vi.mock("@/lib/prisma", () => ({
       },
     },
     passwordReset: {
-      create: async ({ data }: { data: Omit<Row, "id" | "usedAt"> }) => {
-        const row: Row = { ...data, id: `reset-${nextId++}`, usedAt: null };
+      count: async ({ where }: { where: { subject: string; subjectId: string; createdAt: { gt: Date } } }) =>
+        db.resets.filter(
+          (r) => r.subject === where.subject && r.subjectId === where.subjectId && r.createdAt > where.createdAt.gt
+        ).length,
+      updateMany: async ({ where, data }: { where: { id: string; usedAt: null; expiresAt: { gt: Date } }; data: { usedAt: Date } }) => {
+        const row = db.resets.find((r) => r.id === where.id && r.usedAt === null && r.expiresAt > where.expiresAt.gt);
+        if (row) row.usedAt = data.usedAt;
+        return { count: row ? 1 : 0 };
+      },
+      create: async ({ data }: { data: Omit<Row, "id" | "usedAt" | "createdAt"> }) => {
+        const row: Row = { ...data, id: `reset-${nextId++}`, usedAt: null, createdAt: new Date() };
         db.resets.push(row);
         return row;
       },
@@ -147,8 +161,11 @@ describe("requestPasswordReset", () => {
   });
 
   it("retires the previous link when a second one is asked for", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-13T10:00:00Z"));
     await requestPasswordReset("dana@example.com", "customer");
     const first = tokenFromLastMail();
+    vi.setSystemTime(new Date("2026-09-13T10:03:00Z"));
     await requestPasswordReset("dana@example.com", "customer");
     const second = tokenFromLastMail();
 
@@ -156,6 +173,15 @@ describe("requestPasswordReset", () => {
     expect(db.resets).toHaveLength(1);
     expect(await inspectResetToken(first)).toBe("invalid");
     expect(await inspectResetToken(second)).toBe("ok");
+  });
+
+  it("sends one mail per address inside the cooldown, however often it is asked", async () => {
+    await requestPasswordReset("dana@example.com", "customer");
+    await requestPasswordReset("dana@example.com", "customer");
+    await requestPasswordReset("dana@example.com", "customer");
+
+    expect(sent).toHaveLength(1);
+    expect(await inspectResetToken(tokenFromLastMail())).toBe("ok");
   });
 });
 

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { requestPasswordReset, type ResetSubject } from "@/lib/password-reset";
 
 export const metadata = { title: "Forgot Password" };
@@ -15,8 +16,10 @@ async function sendResetLink(formData: FormData) {
   const subject: ResetSubject = formData.get("type") === "staff" ? "staff" : "customer";
 
   // Always the same answer, whether or not the address is on file: a form that
-  // says "no such account" is a way to ask who the shop's customers are.
-  await requestPasswordReset(email, subject);
+  // says "no such account" is a way to ask who the shop's customers are. The
+  // same goes for *when* it answers — a known address waits on a write and a
+  // send — so the work runs after the response.
+  after(() => requestPasswordReset(email, subject).catch(console.error));
 
   redirect(`/forgot-password?sent=1&type=${subject}`);
 }

@@ -17,6 +17,7 @@ const ERRORS: Record<string, string> = {
   bad_commission: "Commission has to be between 0 and 100.",
   weak_password: "Passwords must be at least 8 characters.",
   email_taken: "Someone already uses that email address.",
+  admin_only: "Only an admin can grant admin access.",
 };
 
 export default async function NewStaffPage(props: {

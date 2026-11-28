@@ -14,6 +14,7 @@ interface RegisterFormProps {
 
 const ERROR_MESSAGES: Record<string, string> = {
   missing_fields: "Please fill in all required fields.",
+  too_long: "One of those entries is longer than we can store.",
   invalid_email: "Please enter a valid email address.",
   password_too_short: "Password must be at least 8 characters.",
   password_mismatch: "Passwords do not match.",

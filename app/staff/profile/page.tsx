@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth";
+import { auth, signOut } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
@@ -61,9 +61,11 @@ export default async function StaffProfilePage(props: {
     }
     await prisma.staff.update({
       where: { id: current.user.id },
-      data: { passwordHash: await bcrypt.hash(newPassword, 12) },
+      data: { passwordHash: await bcrypt.hash(newPassword, 12), sessionVersion: { increment: 1 } },
     });
-    redirect("/staff/profile?password=saved");
+    // Every session the old password opened ends, this one included: there is
+    // no safe way to re-mint only this token. Sign in again with the new one.
+    await signOut({ redirectTo: "/login?type=staff&reset=1" });
   }
 
   async function updatePhoto(formData: FormData) {
@@ -94,7 +96,6 @@ export default async function StaffProfilePage(props: {
       className="max-w-2xl flex-none"
     >
       {searchParams.saved === "1" && <p className="border-b border-stone-100 bg-green-50 text-green-800 px-4 py-2 text-sm">Profile saved.</p>}
-      {searchParams.password === "saved" && <p className="border-b border-stone-100 bg-green-50 text-green-800 px-4 py-2 text-sm">Password changed.</p>}
       {searchParams.password === "wrong" && <p className="border-b border-stone-100 bg-red-50 text-red-800 px-4 py-2 text-sm">Current password is incorrect.</p>}
       {searchParams.password === "invalid" && <p className="border-b border-stone-100 bg-red-50 text-red-800 px-4 py-2 text-sm">New passwords must match and be at least 8 characters.</p>}
       {searchParams.photoError && <p className="border-b border-stone-100 bg-red-50 text-red-800 px-4 py-2 text-sm">Profile photo must be a JPG, PNG, or WebP image up to 2 MB.</p>}

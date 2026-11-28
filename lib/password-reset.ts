@@ -54,6 +54,8 @@ function resetUrl(token: string): string {
  * Resolves the same way whether or not the address is on file — the caller has
  * nothing to tell the visitor apart with, which is deliberate.
  */
+const RESEND_COOLDOWN_MS = 2 * 60 * 1000;
+
 export async function requestPasswordReset(email: string, subject: ResetSubject): Promise<void> {
   const normalised = email.trim().toLowerCase();
   if (!normalised) return;
@@ -73,6 +75,17 @@ export async function requestPasswordReset(email: string, subject: ResetSubject)
   if (!account || !account.isActive) return;
 
   const token = randomBytes(TOKEN_BYTES).toString("hex");
+
+  // One mail per address every couple of minutes, however many machines ask:
+  // nginx limits each client, and this stops a botnet filling one inbox.
+  const recent = await prisma.passwordReset.count({
+    where: {
+      subject: SUBJECTS[subject],
+      subjectId: account.id,
+      createdAt: { gt: new Date(Date.now() - RESEND_COOLDOWN_MS) },
+    },
+  });
+  if (recent > 0) return;
 
   // One live link per account: asking again invalidates the mail already sent.
   await prisma.$transaction([
@@ -129,16 +142,27 @@ export async function consumePasswordReset(
 
   // Spending the link and setting the password are one write: a crash between
   // them would otherwise leave a link that still opens an account it changed.
-  await prisma.$transaction([
-    subject === "staff"
-      ? prisma.staff.update({ where: { id: record.subjectId }, data: { passwordHash } })
-      : prisma.customer.update({ where: { id: record.subjectId }, data: { passwordHash } }),
-    prisma.passwordReset.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
+  // The link is claimed first, conditionally: two posts of one link both
+  // passed the checks above, and both set a password.
+  const claimed = await prisma.$transaction(async (tx) => {
+    const now = new Date();
+    const { count } = await tx.passwordReset.updateMany({
+      where: { id: record.id, usedAt: null, expiresAt: { gt: now } },
+      data: { usedAt: now },
+    });
+    if (count !== 1) return false;
+    if (subject === "staff") {
+      await tx.staff.update({ where: { id: record.subjectId }, data: { passwordHash, sessionVersion: { increment: 1 } } });
+    } else {
+      await tx.customer.update({ where: { id: record.subjectId }, data: { passwordHash, sessionVersion: { increment: 1 } } });
+    }
     // Any other link outstanding for this account dies with it.
-    prisma.passwordReset.deleteMany({
+    await tx.passwordReset.deleteMany({
       where: { subject: record.subject, subjectId: record.subjectId, usedAt: null },
-    }),
-  ]);
+    });
+    return true;
+  });
+  if (!claimed) return { ok: false, reason: "used" };
 
   return { ok: true, subject };
 }

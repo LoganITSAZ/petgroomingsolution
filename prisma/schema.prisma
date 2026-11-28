@@ -34,7 +34,7 @@ model SystemConfig {
 
   // Feature flags (toggle per deployment)
   featureOnlineBooking        Boolean @default(true) // customers can book via portal
-  featureWalkInPortal         Boolean @default(true) // customers can check in walk-ins via portal
+  featureWalkInPortal         Boolean @default(true) // the shop takes walk-ins; the public site shows the window
   featureEmailNotify          Boolean @default(true) // send email on booking + ready pickup
   featureSmsNotify            Boolean @default(false) // send SMS (requires Twilio config)
   featureWaiverRequired       Boolean @default(true) // require the shop's documents to be signed before booking
@@ -218,6 +218,9 @@ model Staff {
   name            String
   email           String          @unique
   passwordHash    String
+  /// Bumped on every password change; a token carrying an older number is
+  /// signed out, so a reset ends a stolen session rather than outliving it.
+  sessionVersion Int @default(0)
   // A person can hold several roles at once — groomer who also baths, admin
   // who still works the floor. ADMIN is what unlocks the admin panel.
   roles           StaffRole[]     @default([GROOMER])
@@ -451,6 +454,9 @@ model Customer {
   /// the call that says the dog is ready -- so the two columns never share.
   voiceOptOut     Boolean         @default(false)
   passwordHash    String
+  /// Bumped on every password change; a token carrying an older number is
+  /// signed out, so a reset ends a stolen session rather than outliving it.
+  sessionVersion Int @default(0)
   isActive        Boolean         @default(true)
   themePreference ThemePreference @default(SYSTEM)
   createdAt       DateTime        @default(now())
@@ -1002,6 +1008,10 @@ model Appointment {
   @@index([scheduledAt, status])
   @@index([stationId, status])
   @@index([redoOfId])
+  @@index([customerId, scheduledAt])
+  @@index([petId, status])
+  @@index([kennelId, status])
+  @@index([status, scheduledAt])
   @@map("appointments")
 }
 
@@ -1197,6 +1207,7 @@ model VisitEvent {
 
   appointment Appointment @relation(fields: [appointmentId], references: [id])
   loggedBy    Staff?      @relation(fields: [loggedById], references: [id])
+  @@index([appointmentId])
 
   @@map("visit_events")
 }
@@ -1260,6 +1271,9 @@ model AppointmentStatusHistory {
 
   appointment Appointment @relation(fields: [appointmentId], references: [id])
   changedBy   Staff?      @relation(fields: [changedById], references: [id])
+  // Read for every visit on analytics, visit time and groomer fit; ~7 rows a visit.
+  @@index([appointmentId, changedAt])
+  @@index([changedAt])
 
   @@map("appointment_status_history")
 }

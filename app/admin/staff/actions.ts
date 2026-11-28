@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { requireManager } from "@/lib/auth-guards";
+import { getStaffRoles, staffEditRefusal } from "@/lib/staff-roles";
 import { ServiceCategory, StaffRole } from "@prisma/client";
 import { parseDollarsToCents } from "@/lib/pricing";
 import bcrypt from "bcryptjs";
@@ -90,10 +91,19 @@ function parseStaff(formData: FormData): StaffInput | { error: string } {
 }
 
 export async function createStaff(formData: FormData): Promise<void> {
-  await requireManager();
+  const callerId = await requireManager();
 
   const parsed = parseStaff(formData);
   if ("error" in parsed) redirect(`/admin/staff/new?error=${parsed.error}`);
+
+  const refusal = staffEditRefusal({
+    callerId,
+    callerRoles: await getStaffRoles(callerId),
+    target: null,
+    nextRoles: parsed.roles,
+    nextActive: parsed.isActive,
+  });
+  if (refusal) redirect(`/admin/staff/new?error=${refusal}`);
 
   const password = ((formData.get("password") as string | null) ?? "").trim();
   if (password.length < 8) redirect("/admin/staff/new?error=weak_password");
@@ -116,7 +126,7 @@ export async function createStaff(formData: FormData): Promise<void> {
 }
 
 export async function updateStaff(formData: FormData): Promise<void> {
-  const adminId = await requireManager();
+  const callerId = await requireManager();
 
   const id = (formData.get("id") as string | null) ?? "";
   const parsed = parseStaff(formData);
@@ -128,11 +138,14 @@ export async function updateStaff(formData: FormData): Promise<void> {
   const clash = await prisma.staff.findUnique({ where: { email: parsed.email } });
   if (clash && clash.id !== id) redirect(`/admin/staff/${id}/edit?error=email_taken`);
 
-  // An admin locking themselves out of the admin panel is not recoverable
-  // from inside the app.
-  if (id === adminId && (!parsed.roles.includes(StaffRole.ADMIN) || !parsed.isActive)) {
-    redirect(`/admin/staff/${id}/edit?error=self_lockout`);
-  }
+  const refusal = staffEditRefusal({
+    callerId,
+    callerRoles: await getStaffRoles(callerId),
+    target: { id, roles: existing.roles },
+    nextRoles: parsed.roles,
+    nextActive: parsed.isActive,
+  });
+  if (refusal) redirect(`/admin/staff/${id}/edit?error=${refusal}`);
 
   const password = ((formData.get("password") as string | null) ?? "").trim();
   if (password && password.length < 8) redirect(`/admin/staff/${id}/edit?error=weak_password`);
@@ -144,7 +157,8 @@ export async function updateStaff(formData: FormData): Promise<void> {
     where: { id },
     data: {
       ...parsed,
-      ...(password ? { passwordHash: await bcrypt.hash(password, 12) } : {}),
+      // A new password ends every session the old one opened.
+      ...(password ? { passwordHash: await bcrypt.hash(password, 12), sessionVersion: { increment: 1 } } : {}),
       // The form posts every box, so the ticked set is the whole truth.
       commissionRates: { deleteMany: {}, create: rates },
     },

@@ -11,8 +11,8 @@ type Jwt = (params: { token: Record<string, unknown>; user?: Record<string, unkn
 
 const state = vi.hoisted(() => ({
   jwt: null as unknown as Jwt,
-  staff: new Map<string, { isActive: boolean }>(),
-  customers: new Map<string, { isActive: boolean }>(),
+  staff: new Map<string, { isActive: boolean; sessionVersion?: number }>(),
+  customers: new Map<string, { isActive: boolean; sessionVersion?: number }>(),
 }));
 
 // React 18's package has no `cache`; Next supplies its own React at runtime.
@@ -42,10 +42,17 @@ describe("the session follows the account", () => {
   });
 
   it("keeps an active account signed in", async () => {
-    state.staff.set("s1", { isActive: true });
-    state.customers.set("c1", { isActive: true });
+    state.staff.set("s1", { isActive: true, sessionVersion: 0 });
+    state.customers.set("c1", { isActive: true, sessionVersion: 0 });
     expect(await state.jwt({ token: { id: "s1", userType: "staff" } })).toMatchObject({ id: "s1" });
     expect(await state.jwt({ token: { id: "c1", userType: "customer" } })).toMatchObject({ id: "c1" });
+  });
+
+  it("ends every session minted before the password last changed", async () => {
+    state.staff.set("s1", { isActive: true, sessionVersion: 2 });
+    expect(await state.jwt({ token: { id: "s1", userType: "staff", sessionVersion: 1 } })).toBeNull();
+    expect(await state.jwt({ token: { id: "s1", userType: "staff" } })).toBeNull();
+    expect(await state.jwt({ token: { id: "s1", userType: "staff", sessionVersion: 2 } })).toMatchObject({ id: "s1" });
   });
 
   it("ends the session of a deactivated or deleted account", async () => {

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { requireManager } from "@/lib/auth-guards";
+import { getStaffRoles, staffEditRefusal } from "@/lib/staff-roles";
 import Link from "next/link";
 import { getConfig } from "@/lib/config";
 import { formatRole, roleBadgeClass } from "@/lib/utils";
@@ -15,14 +16,24 @@ export const metadata = { title: "Staff" };
 async function toggleStaffActive(formData: FormData) {
   "use server";
 
-  await requireManager();
+  const callerId = await requireManager();
 
   const id = formData.get("id") as string;
-  const currentActive = formData.get("currentActive") === "true";
+  const target = await prisma.staff.findUnique({ where: { id }, select: { id: true, roles: true, isActive: true } });
+  if (!target) redirect("/admin/staff");
+
+  const refusal = staffEditRefusal({
+    callerId,
+    callerRoles: await getStaffRoles(callerId),
+    target,
+    nextRoles: target.roles,
+    nextActive: !target.isActive,
+  });
+  if (refusal) redirect(`/admin/staff?error=${refusal}`);
 
   await prisma.staff.update({
     where: { id },
-    data: { isActive: !currentActive },
+    data: { isActive: !target.isActive },
   });
 
   revalidatePath("/admin/staff");
@@ -92,6 +103,13 @@ export default async function StaffPage(props: PageProps) {
       {searchParams.commission === "1" && (
         <p className="border-t border-stone-100 bg-green-50 text-green-800 px-3 py-2 text-sm font-medium">
           Default commission updated.
+        </p>
+      )}
+      {(searchParams.error === "admin_only" || searchParams.error === "self_lockout") && (
+        <p className="border-t border-stone-100 bg-red-50 text-red-800 px-3 py-2 text-sm font-medium">
+          {searchParams.error === "admin_only"
+            ? "Only an admin can change an admin's account or grant admin access."
+            : "You cannot deactivate yourself — ask another manager to do it."}
         </p>
       )}
       {searchParams.error === "bad_commission" && (
@@ -210,11 +228,6 @@ export default async function StaffPage(props: PageProps) {
                     <div className="flex items-center justify-end gap-3">
                       <form action={toggleStaffActive}>
                         <input type="hidden" name="id" value={staff.id} />
-                        <input
-                          type="hidden"
-                          name="currentActive"
-                          value={String(staff.isActive)}
-                        />
                         <button
                           type="submit"
                           className={`text-xs font-medium ${

@@ -32,6 +32,7 @@ export const authConfig = {
         token.id = user.id;
         token.roles = (user as { roles: string[] }).roles;
         token.userType = (user as { userType: string }).userType;
+        token.sessionVersion = (user as { sessionVersion?: number }).sessionVersion ?? 0;
       }
       return token;
     },

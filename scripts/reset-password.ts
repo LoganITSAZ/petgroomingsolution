@@ -50,7 +50,7 @@ async function main() {
   const passwordHash = await bcrypt.hash(password, 12);
   const staff = await prisma.staff.update({
     where: { email: existing.email },
-    data: { passwordHash, ...(activate ? { isActive: true } : {}) },
+    data: { passwordHash, sessionVersion: { increment: 1 }, ...(activate ? { isActive: true } : {}) },
     select: { email: true, roles: true, isActive: true },
   });
   console.log(`✓ Password reset for ${staff.email} [${staff.roles.join(", ")}]`);

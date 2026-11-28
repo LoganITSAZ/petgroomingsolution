@@ -1,4 +1,4 @@
-import { auth } from "@/lib/auth";
+import { auth, signOut } from "@/lib/auth";
 import AddressMap from "@/components/AddressMap";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
@@ -115,10 +115,12 @@ export default async function PortalProfilePage() {
     const passwordHash = await bcrypt.hash(newPassword, 12);
     await prisma.customer.update({
       where: { id: customerId },
-      data: { passwordHash },
+      data: { passwordHash, sessionVersion: { increment: 1 } },
     });
 
-    redirect("/portal/profile?pwSaved=1");
+    // Every session the old password opened ends, this one included: there is
+    // no safe way to re-mint only this token. Sign in again with the new one.
+    await signOut({ redirectTo: "/login?type=customer&reset=1" });
   }
 
   async function updatePhoto(formData: FormData) {

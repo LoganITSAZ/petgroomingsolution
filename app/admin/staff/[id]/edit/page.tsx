@@ -18,7 +18,8 @@ const ERRORS: Record<string, string> = {
   bad_commission: "Commission has to be between 0 and 100.",
   weak_password: "Passwords must be at least 8 characters.",
   email_taken: "Someone already uses that email address.",
-  self_lockout: "You cannot remove your own admin access — ask another admin to do it.",
+  admin_only: "Only an admin can change an admin's account or grant admin access.",
+  self_lockout: "You cannot remove your own access to the admin panel or deactivate yourself — ask another admin to do it.",
 };
 
 export default async function EditStaffPage(props: {
